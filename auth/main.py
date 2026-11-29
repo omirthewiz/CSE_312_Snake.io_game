@@ -1,8 +1,13 @@
 # ===== AUTH SERVER (Objective 2) - OWNER: Person 2 =====
+import html
 import os
+import re
 import time
+from contextlib import closing
+import bcrypt
 import psycopg2
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 
@@ -100,13 +105,46 @@ def startup():
     print("[auth] users table ready", flush=True)
 
 
-# TODO Person 2:
-#   /register -> hash password (bcrypt), save user in Postgres
-#   /login    -> check password, sign a JWT (RS256, include exp), set it as a cookie
-#   /logout   -> clear the cookie
+# ---------- input validation ----------
+USERNAME_RE = re.compile(r"[A-Za-z0-9_]{3,20}")   # whitelist: letters, digits, underscore
+MIN_PASSWORD_LEN = 8
+MAX_PASSWORD_BYTES = 72   # bcrypt only looks at the first 72 bytes; reject longer, don't truncate
+
+
+def validate_registration(username, password):
+    """Return an error message, or None if the username/password are acceptable."""
+    if not USERNAME_RE.fullmatch(username):
+        return "Username must be 3-20 characters: letters, digits, or underscore."
+    if len(password) < MIN_PASSWORD_LEN:
+        return f"Password must be at least {MIN_PASSWORD_LEN} characters."
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        return f"Password must be at most {MAX_PASSWORD_BYTES} bytes."
+    if "\x00" in password:
+        return "Password contains an invalid character."
+    return None
+
+
+def error_page(message, status):
+    return HTMLResponse(f"<p>{html.escape(message)}</p>", status_code=status)
+
+
+# ---------- routes ----------
 @app.post("/register")
-async def register(req: Request):
-    return "TODO: register"
+def register(username: str = Form(""), password: str = Form("")):
+    error = validate_registration(username, password)
+    if error:
+        return error_page(error, 400)
+
+    password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("ascii")
+    with closing(db()) as conn, conn, conn.cursor() as cur:
+        # Parameterized query; ON CONFLICT catches duplicates on either unique index.
+        cur.execute("INSERT INTO users (username, password_hash) VALUES (%s, %s) "
+                    "ON CONFLICT DO NOTHING RETURNING id",
+                    (username, password_hash))
+        created = cur.fetchone() is not None
+    if not created:
+        return error_page("That username is already taken.", 409)
+    return RedirectResponse("/", status_code=303)
 
 @app.post("/login")
 async def login(req: Request):
