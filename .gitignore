@@ -4,3 +4,7 @@ __pycache__/
 *.key
 .env
 .DS_Store
+# auth secrets: never commit keys or env files
+keys/
+*.der
+.env.*

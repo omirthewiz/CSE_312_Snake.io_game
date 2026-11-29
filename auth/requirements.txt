@@ -4,3 +4,4 @@ pyjwt
 bcrypt
 psycopg2-binary
 cryptography
+python-multipart

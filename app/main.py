@@ -3,6 +3,8 @@ import asyncio
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 import game
+import auth
+from fastapi import Request
 
 app = FastAPI()
 
@@ -21,6 +23,11 @@ async def ws(sock: WebSocket):
 @app.on_event("startup")
 async def startup():
     asyncio.create_task(game.loop())
+
+# home page: index.html + "Logged in as <name>" / login links (Person 2)
+@app.get("/")
+def home(request: Request):
+    return auth.home_page(request)
 
 # serve the client (keep this LAST so it doesn't shadow /ws)
 app.mount("/", StaticFiles(directory="public", html=True), name="public")
