@@ -1,14 +1,16 @@
 # ===== AUTH SERVER (Objective 2) - OWNER: Person 2 =====
+import hmac
 import html
 import os
 import re
+import secrets
 import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import bcrypt
 import jwt
 import psycopg2
-from fastapi import FastAPI, Form
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
@@ -126,10 +128,6 @@ def validate_registration(username, password):
     return None
 
 
-def error_page(message, status):
-    return HTMLResponse(f"<p>{html.escape(message)}</p>", status_code=status)
-
-
 # ---------- JWT cookie ----------
 AUTH_COOKIE = "auth_token"
 TOKEN_TTL = timedelta(hours=24)
@@ -154,12 +152,105 @@ def logged_in_redirect(username):
     return resp
 
 
+# ---------- XSRF protection (double-submit cookie) ----------
+# Each form carries a random token in a hidden field AND in a cookie. Another site can
+# make the browser send our cookie, but it can't read it to copy into the form, so a
+# forged POST never has matching values. The app's logout form uses the same cookie.
+CSRF_COOKIE = "csrf_token"
+CSRF_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}")   # shape of secrets.token_urlsafe(32)
+CSRF_FAILED = "Your form expired. Please try again."
+
+
+def csrf_token_for(request):
+    """Reuse the browser's current token if it has one, so open tabs keep working."""
+    token = request.cookies.get(CSRF_COOKIE, "")
+    return token if CSRF_TOKEN_RE.fullmatch(token) else secrets.token_urlsafe(32)
+
+
+def csrf_ok(request, form_token):
+    cookie = request.cookies.get(CSRF_COOKIE, "")
+    return bool(cookie) and bool(form_token) and \
+        hmac.compare_digest(cookie.encode("utf-8"), form_token.encode("utf-8"))
+
+
+# ---------- pages ----------
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                               "form-action 'self'; frame-ancestors 'none'",
+}
+
+FORMS = {
+    "register": {"title": "Create an account", "button": "Register",
+                 "other": ("/login", "Already have an account? Log in"),
+                 "pw_hint": f"at least {MIN_PASSWORD_LEN} characters",
+                 "autocomplete": "new-password"},
+    "login": {"title": "Log in", "button": "Log in",
+              "other": ("/register", "New here? Create an account"),
+              "pw_hint": "", "autocomplete": "current-password"},
+}
+
+
+def render_form(request, kind, error="", username="", status=200):
+    """Render the register/login form. Every user-supplied value is HTML-escaped."""
+    f = FORMS[kind]
+    token = csrf_token_for(request)
+    error_html = f'<p class="error">{html.escape(error)}</p>' if error else ""
+    body = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(f["title"])} - snake.io</title>
+  <style>
+    body {{ font-family: sans-serif; max-width: 320px; margin: 60px auto; padding: 0 16px; }}
+    label {{ display: block; margin-top: 12px; }}
+    input {{ width: 100%; padding: 6px; box-sizing: border-box; }}
+    button {{ margin-top: 16px; padding: 8px 16px; }}
+    .error {{ color: #b00020; }}
+    small {{ color: #666; }}
+  </style>
+</head>
+<body>
+  <h1>{html.escape(f["title"])}</h1>
+  {error_html}
+  <form method="post" action="/{kind}">
+    <input type="hidden" name="csrf_token" value="{html.escape(token)}">
+    <label>Username
+      <input name="username" value="{html.escape(username)}" required
+             minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" autocomplete="username">
+    </label>
+    <small>3-20 letters, digits, or underscores</small>
+    <label>Password
+      <input name="password" type="password" required autocomplete="{f["autocomplete"]}">
+    </label>
+    <small>{html.escape(f["pw_hint"])}</small>
+    <button type="submit">{html.escape(f["button"])}</button>
+  </form>
+  <p><a href="{f["other"][0]}">{html.escape(f["other"][1])}</a> &middot; <a href="/">Home</a></p>
+</body>
+</html>"""
+    resp = HTMLResponse(body, status_code=status, headers=SECURITY_HEADERS)
+    resp.set_cookie(CSRF_COOKIE, token, path="/", httponly=True, samesite="strict",
+                    secure=COOKIE_SECURE)
+    return resp
+
+
 # ---------- routes ----------
+@app.get("/register")
+def register_page(request: Request):
+    return render_form(request, "register")
+
+
 @app.post("/register")
-def register(username: str = Form(""), password: str = Form("")):
+def register(request: Request, username: str = Form(""), password: str = Form(""),
+             csrf_token: str = Form("")):
+    if not csrf_ok(request, csrf_token):
+        return render_form(request, "register", CSRF_FAILED, username, 403)
     error = validate_registration(username, password)
     if error:
-        return error_page(error, 400)
+        return render_form(request, "register", error, username, 400)
 
     password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("ascii")
     with closing(db()) as conn, conn, conn.cursor() as cur:
@@ -169,12 +260,20 @@ def register(username: str = Form(""), password: str = Form("")):
                     (username, password_hash))
         created = cur.fetchone() is not None
     if not created:
-        return error_page("That username is already taken.", 409)
+        return render_form(request, "register", "That username is already taken.", username, 409)
     return logged_in_redirect(username)   # registering also logs you in
 
 
+@app.get("/login")
+def login_page(request: Request):
+    return render_form(request, "login")
+
+
 @app.post("/login")
-def login(username: str = Form(""), password: str = Form("")):
+def login(request: Request, username: str = Form(""), password: str = Form(""),
+          csrf_token: str = Form("")):
+    if not csrf_ok(request, csrf_token):
+        return render_form(request, "login", CSRF_FAILED, username, 403)
     row = None
     pw = password.encode("utf-8")
     # Bad-shaped input can't match a real account, but still goes through bcrypt below.
@@ -188,14 +287,18 @@ def login(username: str = Form(""), password: str = Form("")):
 
     if row is None:
         bcrypt.checkpw(b"wrong-password", DUMMY_HASH)
-        return error_page(LOGIN_FAILED, 401)
+        return render_form(request, "login", LOGIN_FAILED, username, 401)
     stored_name, password_hash = row
     if not bcrypt.checkpw(pw, password_hash.encode("ascii")):
-        return error_page(LOGIN_FAILED, 401)
+        return render_form(request, "login", LOGIN_FAILED, username, 401)
     return logged_in_redirect(stored_name)   # use the name as stored, not as typed
 
+
 @app.post("/logout")   # POST only: a GET logout could be triggered by any <img> tag
-def logout():
+def logout(request: Request, csrf_token: str = Form("")):
+    if not csrf_ok(request, csrf_token):
+        return HTMLResponse('<p>Request could not be verified. <a href="/">Back to home</a></p>',
+                            status_code=403, headers=SECURITY_HEADERS)
     resp = RedirectResponse("/", status_code=303)
     # Same name/path/flags as when it was set, otherwise the browser keeps the old cookie.
     resp.delete_cookie(AUTH_COOKIE, path="/", httponly=True, samesite="strict",
