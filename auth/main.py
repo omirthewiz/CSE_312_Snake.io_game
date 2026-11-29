@@ -8,21 +8,45 @@ from cryptography.hazmat.primitives import serialization
 
 app = FastAPI()
 
-# Make an RS256 key pair ONCE and keep it. Private key stays here (/keys);
-# the public key is copied to the shared /pub volume so the app can verify tokens.
-if not os.path.exists("/keys/private.pem"):
-    os.makedirs("/keys", exist_ok=True)
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    priv = key.private_bytes(serialization.Encoding.PEM,
-                             serialization.PrivateFormat.PKCS8,
-                             serialization.NoEncryption())
-    pub = key.public_key().public_bytes(serialization.Encoding.PEM,
-                                         serialization.PublicFormat.SubjectPublicKeyInfo)
-    open("/keys/private.pem", "wb").write(priv)
-    open("/keys/public.pem", "wb").write(pub)
+# ---------- RS256 keys ----------
+# The key pair is made ONCE and kept in the `authkeys` named volume (/keys), which
+# only this container mounts, so it survives `docker compose down && up`.
+# Only the PUBLIC key is written to the shared `pubkey` volume (/pub); the app
+# mounts that read-only and uses it to verify tokens.
+KEYS_DIR = os.environ.get("KEYS_DIR", "/keys")
+PUB_DIR = os.environ.get("PUB_DIR", "/pub")
+PRIVATE_KEY = None  # set on startup
 
-os.makedirs("/pub", exist_ok=True)
-open("/pub/public.pem", "wb").write(open("/keys/public.pem", "rb").read())
+
+def write_file(path, data, mode):
+    """Write atomically (tmp file + rename) so readers never see a half-written key."""
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def load_or_create_keys():
+    priv_path = os.path.join(KEYS_DIR, "private.pem")
+    if not os.path.exists(priv_path):
+        os.makedirs(KEYS_DIR, exist_ok=True)
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = key.private_bytes(serialization.Encoding.PEM,
+                                serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption())
+        write_file(priv_path, pem, 0o600)
+        print("[auth] generated new RS256 key pair", flush=True)
+    with open(priv_path, "rb") as f:
+        key = serialization.load_pem_private_key(f.read(), password=None)
+
+    # Always re-derive the public key from the private key so the two can't drift apart.
+    pub = key.public_key().public_bytes(serialization.Encoding.PEM,
+                                        serialization.PublicFormat.SubjectPublicKeyInfo)
+    os.makedirs(PUB_DIR, exist_ok=True)
+    write_file(os.path.join(PUB_DIR, "public.pem"), pub, 0o644)
+    return key
 
 
 # ---------- database ----------
@@ -70,6 +94,8 @@ def create_tables():
 
 @app.on_event("startup")
 def startup():
+    global PRIVATE_KEY
+    PRIVATE_KEY = load_or_create_keys()
     create_tables()
     print("[auth] users table ready", flush=True)
 
