@@ -4,7 +4,9 @@ import os
 import re
 import time
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import bcrypt
+import jwt
 import psycopg2
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -128,6 +130,30 @@ def error_page(message, status):
     return HTMLResponse(f"<p>{html.escape(message)}</p>", status_code=status)
 
 
+# ---------- JWT cookie ----------
+AUTH_COOKIE = "auth_token"
+TOKEN_TTL = timedelta(hours=24)
+# Secure cookies only work over HTTPS, so it's opt-in; local http://localhost:8080 needs it off.
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "").lower() == "true"
+LOGIN_FAILED = "Invalid username or password."   # same message whichever field was wrong
+# Compared against when the user doesn't exist, so a login takes the same time either way.
+DUMMY_HASH = bcrypt.hashpw(b"timing-equalizer", bcrypt.gensalt())
+
+
+def issue_token(username):
+    now = datetime.now(timezone.utc)
+    claims = {"sub": username, "username": username, "iat": now, "exp": now + TOKEN_TTL}
+    return jwt.encode(claims, PRIVATE_KEY, algorithm="RS256")
+
+
+def logged_in_redirect(username):
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie(AUTH_COOKIE, issue_token(username),
+                    max_age=int(TOKEN_TTL.total_seconds()), path="/",
+                    httponly=True, samesite="strict", secure=COOKIE_SECURE)
+    return resp
+
+
 # ---------- routes ----------
 @app.post("/register")
 def register(username: str = Form(""), password: str = Form("")):
@@ -144,11 +170,29 @@ def register(username: str = Form(""), password: str = Form("")):
         created = cur.fetchone() is not None
     if not created:
         return error_page("That username is already taken.", 409)
-    return RedirectResponse("/", status_code=303)
+    return logged_in_redirect(username)   # registering also logs you in
+
 
 @app.post("/login")
-async def login(req: Request):
-    return "TODO: login"
+def login(username: str = Form(""), password: str = Form("")):
+    row = None
+    pw = password.encode("utf-8")
+    # Bad-shaped input can't match a real account, but still goes through bcrypt below.
+    well_formed = USERNAME_RE.fullmatch(username) and 0 < len(pw) <= MAX_PASSWORD_BYTES \
+        and b"\x00" not in pw
+    if well_formed:
+        with closing(db()) as conn, conn.cursor() as cur:
+            cur.execute("SELECT username, password_hash FROM users "
+                        "WHERE lower(username) = lower(%s)", (username,))
+            row = cur.fetchone()
+
+    if row is None:
+        bcrypt.checkpw(b"wrong-password", DUMMY_HASH)
+        return error_page(LOGIN_FAILED, 401)
+    stored_name, password_hash = row
+    if not bcrypt.checkpw(pw, password_hash.encode("ascii")):
+        return error_page(LOGIN_FAILED, 401)
+    return logged_in_redirect(stored_name)   # use the name as stored, not as typed
 
 @app.get("/logout")
 async def logout():
