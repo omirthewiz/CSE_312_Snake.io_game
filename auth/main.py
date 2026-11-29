@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import bcrypt
 import jwt
 import psycopg2
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
@@ -194,6 +194,10 @@ def login(username: str = Form(""), password: str = Form("")):
         return error_page(LOGIN_FAILED, 401)
     return logged_in_redirect(stored_name)   # use the name as stored, not as typed
 
-@app.get("/logout")
-async def logout():
-    return "TODO: logout"
+@app.post("/logout")   # POST only: a GET logout could be triggered by any <img> tag
+def logout():
+    resp = RedirectResponse("/", status_code=303)
+    # Same name/path/flags as when it was set, otherwise the browser keeps the old cookie.
+    resp.delete_cookie(AUTH_COOKIE, path="/", httponly=True, samesite="strict",
+                       secure=COOKIE_SECURE)
+    return resp
