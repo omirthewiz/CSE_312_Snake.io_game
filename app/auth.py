@@ -21,8 +21,10 @@ How to use it (Person 3, WebSocket connect):
 
 Only trust the username returned here. Never take a name from a client message.
 """
+import html
 import os
 import re
+import secrets
 import jwt
 
 AUTH_COOKIE = "auth_token"          # must match auth/main.py
@@ -91,3 +93,42 @@ def token_from_cookies(conn) -> str | None:
 def get_username(conn) -> str | None:
     """Shortcut: verified username for this Request/WebSocket, or None if not logged in."""
     return verify_token(token_from_cookies(conn))
+
+
+# ---------- home page login bar ----------
+# GET / serves public/index.html unchanged except for a small bar after <body>:
+# "Logged in as <name>" + a logout button, or register/login links.
+CSRF_COOKIE = "csrf_token"                          # same double-submit cookie as auth/main.py
+CSRF_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}")
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "").lower() == "true"
+INDEX_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "public", "index.html")
+BODY_TAG_RE = re.compile(r"<body[^>]*>", re.IGNORECASE)
+
+
+def home_page(request):
+    """Build the HTML response for GET /. Usernames are HTML-escaped."""
+    from fastapi.responses import HTMLResponse
+
+    username = get_username(request)
+    csrf = request.cookies.get(CSRF_COOKIE, "")
+    if not CSRF_TOKEN_RE.fullmatch(csrf):
+        csrf = secrets.token_urlsafe(32)
+
+    if username:
+        bar = ('<div id="auth-bar">Logged in as <strong>' + html.escape(username) + '</strong> '
+               '<form method="post" action="/logout" style="display:inline">'
+               '<input type="hidden" name="csrf_token" value="' + html.escape(csrf) + '">'
+               '<button type="submit">Log out</button></form></div>')
+    else:
+        bar = ('<div id="auth-bar"><a href="/register">Register</a> &middot; '
+               '<a href="/login">Log in</a></div>')
+
+    with open(INDEX_HTML, encoding="utf-8") as f:
+        page = f.read()
+    m = BODY_TAG_RE.search(page)
+    page = page[:m.end()] + "\n  " + bar + page[m.end():] if m else bar + page
+
+    resp = HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    resp.set_cookie(CSRF_COOKIE, csrf, path="/", httponly=True, samesite="strict",
+                    secure=COOKIE_SECURE)
+    return resp
