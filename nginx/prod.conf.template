@@ -39,14 +39,22 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto https;
 
+    # Look up the app/auth containers through Docker's DNS when requests come
+    # in (cached 10s), not just once at startup. Otherwise a rebuilt container
+    # with a new IP gives 502s until nginx restarts, and nginx exits if a
+    # container isn't up yet when it starts.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $app_server http://app:3000;
+    set $auth_server http://auth:3001;
+
     # auth requests go to the auth server, never the app
-    location /register { proxy_pass http://auth:3001; }
-    location /login    { proxy_pass http://auth:3001; }
-    location /logout   { proxy_pass http://auth:3001; }
+    location /register { proxy_pass $auth_server; }
+    location /login    { proxy_pass $auth_server; }
+    location /logout   { proxy_pass $auth_server; }
 
     # WSS terminates here; nginx talks plain ws to the app
     location /ws {
-        proxy_pass http://app:3000;
+        proxy_pass $app_server;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -56,6 +64,6 @@ server {
     }
 
     location / {
-        proxy_pass http://app:3000;
+        proxy_pass $app_server;
     }
 }
