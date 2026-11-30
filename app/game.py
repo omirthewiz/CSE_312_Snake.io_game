@@ -1,15 +1,17 @@
 # ===== GAME SERVER - OWNER: Person 3 =====
 import asyncio, json, math, random, time
 
-W=2000
-H=2000
+W=4000            # world size (2x the original map)
+H=4000
 players = {}
 nextid = 1
 food = []
-maxfood=300        # dead snakes drop food; cap it so the list can't grow forever
+foodcount=220      # food kept on the map (scaled with the 2x bigger zone)
+powerupcount=16
+maxfood=500        # dead snakes drop food; cap it so the list can't grow forever
 powerups = []
 loot = []          # storm loot: rare, stronger pickups that only spawn OUTSIDE the zone
-maxloot=4
+maxloot=6
 lootevery=100      # a new loot item can appear every 5s
 lootlife=600       # loot disappears after 30s, so it stays near the current edge
 lootfeast=20       # a feast is worth 20 length (normal food is 3)
@@ -19,9 +21,10 @@ feedlife=120       # each entry shows for 6s
 feedmax=5
 bountybonus=20     # length gained for eliminating the leader (the crowned snake)
 leaderid=None
-zonestart=1000
+zonestart=2000
 zone = {"x":W/2, "y":H/2, "r":zonestart}
-zonemin=200
+zonemin=400
+zoneshrink=0.2     # per tick: a full round (2000 -> 400) still takes ~7 minutes
 frame=0
 speed=4
 turn=.30          # max turn per tick (radians): a U-turn takes ~0.5s
@@ -32,7 +35,7 @@ zonehitcd=60       # the 25% hit can happen at most once every 3s (no repeat hit
 
 def shrinkzone():
     if zone["r"]>zonemin:
-        zone["r"]-=0.1
+        zone["r"]-=zoneshrink
     else:
         zone["r"]=zonestart   # new round: back to full size so snakes spread out again
         loot.clear()          # old loot would now be inside the zone
@@ -104,13 +107,13 @@ async def loop():
         await asyncio.sleep(delay)
 
 def spawnfood():
-    while len(food)<60:
+    while len(food)<foodcount:
         a=random.random()*math.pi*2
         rr=random.random()*zone["r"]
         food.append({"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr})
 
 def spawnpowerups():
-    while len(powerups)<5:
+    while len(powerups)<powerupcount:
         kind=random.choice(["speed","ghost","magnet"])
         a=random.random()*math.pi*2
         rr=random.random()*zone["r"]
