@@ -27,9 +27,6 @@ BOT_COUNT = 5
 # bots a bit easier to trap now that snakes turn faster.
 BOT_UPDATE_INTERVAL = 0.25
 LOOKAHEAD_STEPS = 8
-# Bots stop growing at this length. Uncapped, they reached 1800+ segments
-# by the end of a round and filled the whole zone.
-BOT_MAX_LENGTH = 300
 ZONE_MARGIN = 45
 
 
@@ -246,10 +243,6 @@ async def runbots(count=BOT_COUNT):
 
                 if not player["body"]:
                     continue
-
-                if len(player["body"]) >= BOT_MAX_LENGTH:
-                    player["grow"] = 0
-                    del player["body"][BOT_MAX_LENGTH:]
 
                 direction = choose_direction(
                     bot_id,
