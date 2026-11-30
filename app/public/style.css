@@ -133,6 +133,44 @@ canvas{background:#1b1b1b;border:1px solid #333;border-radius:8px;max-width:100%
     color: white;
 }
 
+/* Zone countdown: timer, a bar that empties over the round, and a status line */
+.zone-stat {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(85, 255, 193, 0.2);
+}
+
+.zone-bar {
+    width: 150px;
+    height: 6px;
+    margin: 4px 0 2px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+}
+
+#zone-bar-fill {
+    height: 100%;
+    width: 100%;
+    background: #55ffc1;
+    transition: width 0.5s linear;
+}
+
+#zone-bar-fill.late {
+    background: #f87171;
+}
+
+.zone-status {
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.4;
+}
+
+.zone-status.late {
+    color: #f87171;
+    font-weight: bold;
+}
+
 #death-screen {
     z-index: 10;
 }

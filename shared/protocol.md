@@ -25,7 +25,7 @@ or, if the game already has 35 human players (bots don't count):
       "food": [x,y, x,y, ...],            # flat pairs, only food near your view
       "powerups": [ {"x":..,"y":..,"kind":"speed"} ],   # near your view
       "loot": [ {"x":..,"y":..,"kind":"feast"} ],       # rare storm loot (always sent, for radar)
-      "zone": {"x":..,"y":..,"r":..},     # safe circle; shrinks over the round
+      "zone": {"x":..,"y":..,"r":..,"left":<seconds>},  # safe circle; shrinks over the round; "left" = seconds until the next round
       "leader": <snake id>,               # longest snake (wears the crown)
       "feed": [ {"id":..,"kind":"crash","victim":"a","killer":"b"} ],  # kill feed
       "events": [ ... ],                  # one-off effects: {"type":"pickup",..}, {"type":"zone","kind":"round"|"grow"}

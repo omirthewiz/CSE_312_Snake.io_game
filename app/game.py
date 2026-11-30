@@ -84,6 +84,15 @@ def shrinkzone():
         loot.clear()          # old loot would now be inside the zone
         events.append({"type":"zone", "kind":"round"})
 
+def zoneleft():
+    # seconds until the zone reaches its end size and a new round starts
+    # (the HUD shows this as a countdown, which is easier to read than a radius)
+    _, end=zonesize()
+    rate=max(roundstart-end, 0)/roundticks   # how much it shrinks per tick
+    if rate<=0:
+        return 0
+    return max(0, math.ceil((zone["r"]-end)/rate/20))
+
 def spawnpoint():
     # try 15 random spots in the zone, keep the one farthest from every living snake
     best=None
@@ -524,7 +533,7 @@ async def broadcast():
             "leader":findleader(),
             "events":events,
             "feed":[{k:e[k] for k in ("id","kind","victim","killer")} for e in feed],
-            "zone":{**pt(zone), "r":round(zone["r"],1)},
+            "zone":{**pt(zone), "r":round(zone["r"],1), "left":zoneleft()},
             "world":{"w":W,"h":H}}, separators=(",",":"))[:-1]
     for pid,p in list(players.items()):
         if p.get("bot"):

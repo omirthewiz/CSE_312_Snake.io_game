@@ -33,7 +33,11 @@
       <div id="player-stats">
           <div>Score: <strong id="player-score">0</strong></div>
           <div>Players: <strong id="player-count">0</strong></div>
-          <div>Zone: <strong id="zone-radius">0</strong></div>
+          <div class="zone-stat">
+              <div>New round in <strong id="zone-timer">-:--</strong></div>
+              <div class="zone-bar"><div id="zone-bar-fill"></div></div>
+              <div id="zone-status" class="zone-status">Safe zone shrinking</div>
+          </div>
       </div>
 
       <div id="announce" hidden></div>
@@ -96,7 +100,7 @@
                   </svg>
                   <ul class="intro-list">
                       <li>Stay inside the <b>safe zone</b> (the dark circle). The <b class="red">red area</b> outside it is the storm.</li>
-                      <li>The safe zone <b>shrinks</b> over about 7 minutes, then a <b>new round</b> starts at full size. It also grows when more players join.</li>
+                      <li>The safe zone <b>shrinks</b> over about 7 minutes, then a <b>new round</b> starts at full size (the timer in the bottom left counts down to it). It also grows when more players join.</li>
                       <li>Leaving costs <b>30%</b> of your length right away, then <b>12% every second</b> you stay out. Get too small and you're out.</li>
                       <li>💎 <b>Storm loot</b> (gold) only appears just outside the zone: big rewards if you get back in fast.</li>
                   </ul>

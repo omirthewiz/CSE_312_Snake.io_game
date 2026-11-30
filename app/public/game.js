@@ -170,7 +170,11 @@ const zoneWarning = document.getElementById("zone-warning");
 const leaderboardList = document.getElementById("leaderboard-list");
 const playerScore = document.getElementById("player-score");
 const playerCount = document.getElementById("player-count");
-const zoneRadius = document.getElementById("zone-radius");
+const zoneTimer = document.getElementById("zone-timer");
+const zoneBarFill = document.getElementById("zone-bar-fill");
+const zoneStatus = document.getElementById("zone-status");
+const ROUND_SECONDS = 420;   // a round lasts ~7 minutes (roundticks in game.py)
+let lastZoneR = null;
 const killFeed = document.getElementById("kill-feed");
 let lastFeedKey = "";
 const perkBar = document.getElementById("perk-bar");
@@ -764,7 +768,28 @@ function updateLeaderboard(state) {
 
     playerScore.textContent = player ? player.len : 0;
     playerCount.textContent = alivePlayers.length;
-    zoneRadius.textContent = Math.round(state.zone.r);
+    updateZoneHud(state.zone);
+}
+
+// Bottom-left zone readout: a countdown to the next round and a bar that
+// empties as the safe zone closes in (instead of the raw radius number)
+function updateZoneHud(zone) {
+    const left = Math.max(0, Math.round(zone.left ?? 0));
+    const minutes = Math.floor(left / 60);
+    const seconds = String(left % 60).padStart(2, "0");
+
+    zoneTimer.textContent = `${minutes}:${seconds}`;
+    zoneBarFill.style.width = `${Math.min(100, (left / ROUND_SECONDS) * 100)}%`;
+
+    const growing = lastZoneR !== null && zone.r > lastZoneR + 0.5;
+    const late = left <= 60;
+
+    zoneStatus.textContent = growing
+        ? "Safe zone growing (new players)"
+        : late ? "Safe zone almost closed!" : "Safe zone shrinking";
+    zoneStatus.classList.toggle("late", late && !growing);
+    zoneBarFill.classList.toggle("late", late);
+    lastZoneR = zone.r;
 }
 
 // Kill feed. Names are typed by users, so only textContent is used
