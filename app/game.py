@@ -14,9 +14,10 @@ loot = []          # storm loot: rare, stronger pickups that only spawn OUTSIDE 
 maxloot=6
 lootevery=100      # a new loot item can appear every 5s
 lootlife=600       # loot disappears after 30s, so it stays near the current edge
-lootfeast=20       # a feast is worth 20 length (normal food is 3)
+lootfeast=50       # a feast is worth 50 length (normal food is 3)
 perktime={"speed":200, "magnet":200, "ghost":80}   # ticks: 10s, 10s, 4s (ghost was too strong at 10s)
-lootmult=2         # loot power-ups last twice as long
+lootperktime={"speed":500, "magnet":500, "ghost":160}   # loot perks: 25s, 25s, 8s (ghost stays short)
+lootbonus=10       # every loot power-up also gives +10 length
 feed = []          # kill feed: recent deaths shown to everyone
 feedlife=120       # each entry shows for 6s
 feedmax=5
@@ -31,8 +32,8 @@ frame=0
 speed=4
 turn=.30          # max turn per tick (radians): a U-turn takes ~0.5s
 spawnprotect=40    # ticks of ghost after (re)spawning = 2s at 20/s
-zonehit=.25        # crossing out of the zone costs 25% of your length...
-zonedrain=.10      # ...then 10% more every second you stay outside
+zonehit=.30        # crossing out of the zone costs 30% of your length...
+zonedrain=.12      # ...then 12% more every second you stay outside
 zonehitcd=60       # the 25% hit can happen at most once every 3s (no repeat hits on the edge)
 
 def shrinkzone():
@@ -237,7 +238,8 @@ def tick():
                 if u["kind"]=="feast":
                     p["grow"]+=lootfeast
                 else:
-                    p[u["kind"]]=perktime[u["kind"]]*lootmult
+                    p[u["kind"]]=lootperktime[u["kind"]]
+                    p["grow"]+=lootbonus
         if p["grow"]>0:
             p["grow"]-=1
         else:
