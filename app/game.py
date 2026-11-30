@@ -24,6 +24,7 @@ feedmax=5
 feedid=0           # every feed entry gets a unique id, so clients can spot new kills
 bountybonus=20     # length gained for eliminating the leader (the crowned snake)
 leaderid=None
+events=[]          # one-off effects this tick (pickups), sent once then cleared
 zonestart=2400
 zone = {"x":W/2, "y":H/2, "r":zonestart}
 zonemin=800        # end-of-round circle: big enough to still move around in
@@ -230,11 +231,13 @@ def tick():
             if dx*dx+dy*dy<(p["size"]+8)**2:
                 powerups.remove(u)
                 p[u["kind"]]=perktime[u["kind"]]
+                events.append({"type":"pickup", "kind":u["kind"], "loot":False, **pt(u)})
         for u in loot[:]:
             dx=u["x"]-nx
             dy=u["y"]-ny
             if dx*dx+dy*dy<(p["size"]+14)**2:
                 loot.remove(u)
+                events.append({"type":"pickup", "kind":u["kind"], "loot":True, **pt(u)})
                 if u["kind"]=="feast":
                     p["grow"]+=lootfeast
                 else:
@@ -302,6 +305,7 @@ async def broadcast():
                         "powerups":[{**pt(u), "kind":u["kind"]} for u in powerups],
                         "loot":[{**pt(u), "kind":u["kind"]} for u in loot],
                         "leader":findleader(),
+                        "events":events,
                         "feed":[{k:e[k] for k in ("id","kind","victim","killer")} for e in feed],
                         "zone":{**pt(zone), "r":round(zone["r"],1)},
                         "world":{"w":W,"h":H}}, separators=(",",":"))
@@ -310,6 +314,7 @@ async def broadcast():
             await p["sock"].send_text(state)
         except Exception:
             pass
+    events.clear()   # each effect is sent exactly once
 
 def snapshot():
     return [{"id":pid, "name":p["name"], "body":[pt(s) for s in p["body"]], "size":p["size"],

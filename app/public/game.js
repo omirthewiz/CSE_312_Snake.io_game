@@ -169,6 +169,12 @@ ws.onmessage = (event) => {
         updateFeed(message);
         updatePerks(message);
         checkMyKills(message);
+
+        for (const event of message.events || []) {
+            if (event.type === "pickup") {
+                spawnPickupEffect(event);
+            }
+        }
     }
 };
 
@@ -455,81 +461,43 @@ function draw(state) {
         circle(food.x, food.y, 4, color);
     }
 
-    // Draw power-ups
-    const powerupStyles = {
-        speed: { color: "#fbbf24", icon: "⚡" },
-        ghost: { color: "#c084fc", icon: "👻" },
-        magnet: { color: "#38bdf8", icon: "🧲" }
-    };
+    // Draw power-ups: floating icons with a soft glow (no circles)
+    const now = performance.now();
 
     for (const powerup of state.powerups) {
-        const style = powerupStyles[powerup.kind];
+        const info = perkInfo[powerup.kind];
 
-        if (!style) continue;
+        if (!info) continue;
         if (!onScreen(powerup.x, powerup.y, 30)) continue;
 
+        const bob = Math.sin(now / 300 + powerup.x) * 3;
+
         ctx.save();
-
-        ctx.shadowColor = style.color;
-        ctx.shadowBlur = settings.glow ? 15 : 0;
-
-        circle(powerup.x, powerup.y, 12, "#142235");
-
-        ctx.strokeStyle = style.color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(powerup.x, powerup.y, 12, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.shadowBlur = 0;
-        ctx.font = "15px Arial";
+        ctx.shadowColor = info.color;
+        ctx.shadowBlur = settings.glow ? 18 : 0;
+        ctx.font = "22px Arial";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-
-        ctx.fillText(style.icon, powerup.x, powerup.y);
-
+        ctx.fillText(info.icon, powerup.x, powerup.y + bob);
         ctx.restore();
     }
 
-    // Draw storm loot (only spawns outside the zone): gold, pulsing
-    const lootIcons = {
-        feast: "💎",
-        speed: "⚡",
-        ghost: "👻",
-        magnet: "🧲"
-    };
-
-    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 250);
+    // Draw storm loot (only spawns outside the zone): bigger, pulsing gold glow
+    const pulse = 0.5 + 0.5 * Math.sin(now / 250);
 
     for (const item of state.loot || []) {
         if (!onScreen(item.x, item.y, 40)) continue;
 
+        const info = perkInfo[item.kind] || { icon: "★" };
+        const bob = Math.sin(now / 300 + item.x) * 4;
+
         ctx.save();
-
         ctx.shadowColor = "#facc15";
-        ctx.shadowBlur = settings.glow ? 12 + pulse * 14 : 0;
-
-        circle(item.x, item.y, 16, "#2a1f05");
-
-        ctx.strokeStyle = "#facc15";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(item.x, item.y, 16, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.shadowBlur = 0;
-        ctx.globalAlpha = 0.6;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(item.x, item.y, 21 + pulse * 3, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.globalAlpha = 1;
-        ctx.font = "17px Arial";
+        ctx.shadowBlur = settings.glow ? 18 + pulse * 22 : 0;
+        ctx.font = `${28 + pulse * 4}px Arial`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(lootIcons[item.kind] || "★", item.x, item.y);
-
+        ctx.fillText(info.icon, item.x, item.y + bob);
         ctx.restore();
     }
 
@@ -541,6 +509,9 @@ function draw(state) {
             drawSnake(snake, snake.id === state.leader);
         }
     }
+
+    // Pickup bursts, rings and floating text (on top of everything)
+    drawEffects(now);
 
     ctx.restore();
 }
@@ -628,11 +599,12 @@ function updateFeed(state) {
     }
 }
 
-// Active perks with time left (the server sends ticks left; 20 ticks = 1s)
+// Every perk's icon, name and color (map icons, pickup effects, perk bar)
 const perkInfo = {
     speed: { icon: "⚡", label: "Speed", color: "#fbbf24" },
     ghost: { icon: "👻", label: "Ghost", color: "#c084fc" },
-    magnet: { icon: "🧲", label: "Magnet", color: "#38bdf8" }
+    magnet: { icon: "🧲", label: "Magnet", color: "#38bdf8" },
+    feast: { icon: "💎", label: "Feast", color: "#67e8f9" }
 };
 
 const perkTotals = {};   // full duration of each running perk, for the progress bar
@@ -644,7 +616,7 @@ function updatePerks(state) {
     for (const [kind, left] of Object.entries(perks)) {
         // New perk, or picked up again while active: restart the bar
         if (!perkTotals[kind] || left > perkTotals[kind].last) {
-            perkTotals[kind] = { total: left, last: left };
+            perkTotals[kind] = { total: left, last: left, started: performance.now() };
         }
 
         perkTotals[kind].last = left;
@@ -666,6 +638,10 @@ function updatePerks(state) {
         const chip = document.createElement("div");
         chip.className = "perk-chip";
         chip.style.setProperty("--perk-color", info.color);
+
+        // Pop in for the first 0.4s after the perk starts
+        const age = performance.now() - perkTotals[kind].started;
+        chip.style.transform = `scale(${1 + 0.3 * Math.max(0, 1 - age / 400)})`;
 
         const label = document.createElement("span");
         label.textContent = `${info.icon} ${info.label} ${(left / 20).toFixed(1)}s`;
@@ -722,6 +698,89 @@ hitmarker.addEventListener("animationend", () => {
     hitmarker.hidden = true;
     hitmarker.classList.remove("show");
 });
+
+// ----- Pickup effects (world coordinates, drawn every frame) -----
+const effects = [];
+
+function spawnPickupEffect(event) {
+    const info = perkInfo[event.kind] || { icon: "★", label: event.kind, color: "#ffffff" };
+    const color = event.loot ? "#facc15" : info.color;
+    const born = performance.now();
+
+    // Sparks flying out
+    const count = event.loot ? 28 : 16;
+
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 60 + Math.random() * (event.loot ? 170 : 110);
+
+        effects.push({
+            kind: "spark", x: event.x, y: event.y,
+            vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+            born, life: 600 + Math.random() * 300,
+            color: i % 3 === 0 ? "#ffffff" : color,
+            size: 2 + Math.random() * 2.5
+        });
+    }
+
+    // Quick shockwave and floating text
+    effects.push({ kind: "ring", x: event.x, y: event.y, born, life: 450, color });
+
+    const text = event.kind === "feast"
+        ? `${info.icon} +50 LENGTH`
+        : `${info.icon} ${info.label.toUpperCase()}!`;
+
+    effects.push({
+        kind: "text", x: event.x, y: event.y - 24, born, life: 1100,
+        color, text: event.loot ? `LOOT ${text}` : text, big: event.loot
+    });
+}
+
+function drawEffects(now) {
+    for (let i = effects.length - 1; i >= 0; i--) {
+        const fx = effects[i];
+        const t = (now - fx.born) / fx.life;
+
+        if (t >= 1) {
+            effects.splice(i, 1);
+            continue;
+        }
+
+        if (!onScreen(fx.x, fx.y, 200)) continue;
+
+        ctx.save();
+
+        if (fx.kind === "spark") {
+            const seconds = (now - fx.born) / 1000;
+            const drift = 1 - t * 0.5;   // slow down as they fade
+
+            ctx.globalAlpha = 1 - t;
+            circle(fx.x + fx.vx * seconds * drift, fx.y + fx.vy * seconds * drift,
+                   fx.size * (1 - t * 0.5), fx.color);
+        } else if (fx.kind === "ring") {
+            const ease = 1 - (1 - t) * (1 - t);
+
+            ctx.globalAlpha = (1 - t) * 0.8;
+            ctx.strokeStyle = fx.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(fx.x, fx.y, 8 + 52 * ease, 0, Math.PI * 2);
+            ctx.stroke();
+        } else if (fx.kind === "text") {
+            ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
+            ctx.font = `bold ${fx.big ? 22 : 17}px Arial`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = "rgba(8, 18, 26, 0.85)";
+            ctx.strokeText(fx.text, fx.x, fx.y - 34 * t);
+            ctx.fillStyle = fx.color;
+            ctx.fillText(fx.text, fx.x, fx.y - 34 * t);
+        }
+
+        ctx.restore();
+    }
+}
 
 function drawGrid() {
     const spacing = 50;
