@@ -162,6 +162,7 @@ function draw(state) {
 
     ctx.save();
     ctx.translate(-cameraX, -cameraY);
+    drawGrid();
     // Shade the area outside the safe zone
     ctx.fillStyle = "rgba(239, 68, 68, 0.15)";
 
@@ -198,52 +199,70 @@ function draw(state) {
     ctx.stroke();
 
     // Draw food
+    const foodColors = [
+        "#fbbf24",
+        "#fb7185",
+        "#38bdf8",
+        "#c084fc",
+        "#a3e635",
+        "#fb923c"
+    ];
+
     for (const food of state.food) {
-        circle(food.x, food.y, 4, "#facc15");
+        const index = Math.abs(
+            Math.floor(food.x * 7 + food.y * 13)
+        ) % foodColors.length;
+
+        const color = foodColors[index];
+
+        ctx.save();
+
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+
+        circle(food.x, food.y, 4, color);
+
+        ctx.restore();
     }
 
     // Draw power-ups
-    const powerupColors = {
-        speed: "#f97316",
-        ghost: "#a855f7",
-        magnet: "#38bdf8"
+    const powerupStyles = {
+        speed: { color: "#fbbf24", icon: "⚡" },
+        ghost: { color: "#c084fc", icon: "👻" },
+        magnet: { color: "#38bdf8", icon: "🧲" }
     };
 
     for (const powerup of state.powerups) {
-        circle(
-            powerup.x,
-            powerup.y,
-            10,
-            powerupColors[powerup.kind] || "#ffffff"
-        );
+        const style = powerupStyles[powerup.kind];
+
+        if (!style) continue;
+
+        ctx.save();
+
+        ctx.shadowColor = style.color;
+        ctx.shadowBlur = 15;
+
+        circle(powerup.x, powerup.y, 12, "#142235");
+
+        ctx.strokeStyle = style.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(powerup.x, powerup.y, 12, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.font = "15px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        ctx.fillText(style.icon, powerup.x, powerup.y);
+
+        ctx.restore();
     }
 
     // Draw snakes
     for (const snake of state.snakes) {
-        if (!snake.alive || snake.body.length === 0) {
-            continue;
-        }
-
-        const color = snake.id === playerId
-            ? "#4ade80"
-            : "#60a5fa";
-
-        for (const segment of snake.body) {
-            circle(segment.x, segment.y, snake.size, color);
-        }
-
-        // Draw the player's username
-        const head = snake.body[0];
-
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "12px Arial";
-        ctx.textAlign = "center";
-
-        ctx.fillText(
-            snake.name,
-            head.x,
-            head.y - snake.size - 10
-        );
+        drawSnake(snake);
     }
 
     ctx.restore();
@@ -284,4 +303,109 @@ function updateLeaderboard(state) {
     playerScore.textContent = player ? player.body.length : 0;
     playerCount.textContent = alivePlayers.length;
     zoneRadius.textContent = Math.round(state.zone.r);
+}
+
+function drawGrid() {
+    const spacing = 50;
+
+    ctx.strokeStyle = "#1c2b3e";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+
+    const startX = Math.floor(cameraX / spacing) * spacing;
+    const startY = Math.floor(cameraY / spacing) * spacing;
+
+    for (let x = startX; x <= cameraX + canvas.width; x += spacing) {
+        ctx.moveTo(x, cameraY);
+        ctx.lineTo(x, cameraY + canvas.height);
+    }
+
+    for (let y = startY; y <= cameraY + canvas.height; y += spacing) {
+        ctx.moveTo(cameraX, y);
+        ctx.lineTo(cameraX + canvas.width, y);
+    }
+
+    ctx.stroke();
+}
+
+function drawSnake(snake) {
+    if (!snake.alive || snake.body.length === 0) {
+        return;
+    }
+
+    const palettes = [
+        ["#60a5fa", "#2563eb"],
+        ["#c084fc", "#9333ea"],
+        ["#fb7185", "#e11d48"],
+        ["#fbbf24", "#d97706"],
+        ["#22d3ee", "#0891b2"]
+    ];
+
+    const colors = snake.id === playerId
+        ? ["#55ffc1", "#1eae83"]
+        : palettes[Math.abs(snake.id) % palettes.length];
+
+    const radius = snake.size;
+
+    ctx.save();
+
+    // Draw from tail to head
+    for (let i = snake.body.length - 1; i >= 0; i--) {
+        const segment = snake.body[i];
+        const color = colors[Math.floor(i / 4) % 2];
+
+        circle(segment.x, segment.y, radius, color);
+    }
+
+    const head = snake.body[0];
+
+    // Glowing head
+    ctx.shadowColor = colors[0];
+    ctx.shadowBlur = 12;
+
+    circle(head.x, head.y, radius, colors[0]);
+
+    ctx.shadowBlur = 0;
+
+    // Determine which direction the snake is facing
+    const neck = snake.body[1] || head;
+
+    const angle = Math.atan2(
+        head.y - neck.y,
+        head.x - neck.x
+    );
+
+    // Draw eyes
+    for (const side of [-1, 1]) {
+        const eyeAngle = angle + side * 0.65;
+
+        const eyeX = head.x
+            + Math.cos(eyeAngle) * radius * 0.55;
+
+        const eyeY = head.y
+            + Math.sin(eyeAngle) * radius * 0.55;
+
+        circle(eyeX, eyeY, radius * 0.27, "#ffffff");
+
+        circle(
+            eyeX + Math.cos(angle) * radius * 0.1,
+            eyeY + Math.sin(angle) * radius * 0.1,
+            radius * 0.13,
+            "#08121a"
+        );
+    }
+
+    // Username
+    ctx.fillStyle = colors[0];
+    ctx.font = "bold 12px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+
+    ctx.fillText(
+        snake.name,
+        head.x,
+        head.y - radius - 12
+    );
+
+    ctx.restore();
 }

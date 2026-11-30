@@ -140,3 +140,94 @@ canvas{background:#1b1b1b;border:1px solid #333;border-radius:8px;max-width:100%
 #zone-warning {
     z-index: 5;
 }
+
+/* Neon arcade theme */
+
+body {
+    background: radial-gradient(
+        ellipse at top, #17263b, #080e19 75%
+    );
+    color: #e2e8f0;
+    font-family: "Trebuchet MS", Arial, sans-serif;
+    min-height: 100vh;
+}
+
+h1 {
+    color: #55ffc1;
+    text-transform: uppercase;
+    letter-spacing: 5px;
+    font-size: 36px;
+    text-shadow: 0 0 22px rgba(85, 255, 193, 0.35);
+}
+
+#status {
+    color: #55ffc1;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+}
+
+#game {
+    background: #0b1422;
+    border: 1px solid #30445b;
+    border-radius: 14px;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.4);
+    max-width: 100%;
+    height: auto;
+    cursor: crosshair;
+}
+
+#leaderboard,
+#player-stats {
+    background: rgba(12, 23, 38, 0.92);
+    border: 1px solid #30445b;
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+}
+
+#leaderboard h3 {
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    font-size: 13px;
+    color: #cbd5e1;
+}
+
+.leaderboard-row {
+    border-bottom-color: #243247;
+}
+
+.leaderboard-row.current-player {
+    color: #55ffc1;
+}
+
+#player-score {
+    color: #55ffc1 !important;
+    font-size: 20px;
+}
+
+#controls {
+    color: #94a3b8;
+    letter-spacing: 1px;
+}
+
+#death-screen {
+    background: rgba(5, 10, 20, 0.88);
+    backdrop-filter: blur(5px);
+}
+
+#death-screen h2 {
+    text-transform: uppercase;
+    letter-spacing: 5px;
+    text-shadow: 0 0 25px rgba(239, 68, 68, 0.5);
+}
+
+#respawn-btn {
+    background: #55ffc1;
+    color: #08121a;
+    font-weight: bold;
+    box-shadow: 0 0 20px rgba(85, 255, 193, 0.3);
+}
+
+#respawn-btn:hover {
+    background: #a7f3d0;
+}
