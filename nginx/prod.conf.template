@@ -1,6 +1,8 @@
 # Production config. The nginx image fills in ${DOMAIN} from the environment
 # (only variables that are set get replaced, so $host etc. stay as nginx vars).
 
+server_tokens off;   # don't advertise the nginx version (applies to both servers below)
+
 # Port 80: let Certbot renew, redirect everything else to the same path on https
 server {
     listen 80;
