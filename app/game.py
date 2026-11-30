@@ -1,14 +1,14 @@
 # ===== GAME SERVER - OWNER: Person 3 =====
 import asyncio, json, math, random, time
 
-W=4000            # world size (2x the original map)
-H=4000
+W=4800            # world size (the zone fits inside it)
+H=4800
 players = {}
 nextid = 1
 food = []
-foodcount=220      # food kept on the map (scaled with the 2x bigger zone)
-powerupcount=16
-maxfood=500        # dead snakes drop food; cap it so the list can't grow forever
+foodcount=300      # food kept on the map (scaled with the zone's area)
+powerupcount=20
+maxfood=600        # dead snakes drop food; cap it so the list can't grow forever
 powerups = []
 loot = []          # storm loot: rare, stronger pickups that only spawn OUTSIDE the zone
 maxloot=6
@@ -21,10 +21,10 @@ feedlife=120       # each entry shows for 6s
 feedmax=5
 bountybonus=20     # length gained for eliminating the leader (the crowned snake)
 leaderid=None
-zonestart=2000
+zonestart=2400
 zone = {"x":W/2, "y":H/2, "r":zonestart}
-zonemin=400
-zoneshrink=0.2     # per tick: a full round (2000 -> 400) still takes ~7 minutes
+zonemin=800        # end-of-round circle: big enough to still move around in
+zoneshrink=0.2     # per tick: a full round (2400 -> 800) takes ~7 minutes
 frame=0
 speed=4
 turn=.30          # max turn per tick (radians): a U-turn takes ~0.5s
