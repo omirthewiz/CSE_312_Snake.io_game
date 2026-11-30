@@ -9,7 +9,8 @@ food = []
 foodcount=340      # food kept on the map with 1 player...
 foodperplayer=20   # ...plus this much per extra human player (max 700)
 powerupcount=22    # power-ups with 1 player, +1 per extra human player (max 40)
-maxfood=600        # dead snakes drop food; cap it so the list can't grow forever
+maxfood=900        # dead snakes drop food; cap it so the list can't grow forever
+                   # (must stay above the 700 spawn target, or every death deletes old food)
 powerups = []
 loot = []          # storm loot: rare, stronger pickups that only spawn OUTSIDE the zone
 maxloot=6
@@ -330,6 +331,14 @@ def tick():
     # look at segments near a head instead of every segment of every snake
     hitboxes.clear()
     hitboxes.update({qid:chunkboxes(q["body"]) for qid,q in players.items() if q["alive"]})
+    # put every chunk in a grid so each head only looks at chunks in its own area
+    # (checking every chunk of every snake for every head got slow with 30+ players)
+    chunkgrid.clear()
+    order={}
+    for n,(qid,boxes) in enumerate(hitboxes.items()):
+        order[qid]=n
+        for k,(x0,x1,y0,y1) in enumerate(boxes):
+            gridadd(chunkgrid, x0, x1, y0, y1, (qid, k, x0, x1, y0, y1))
     for p in players.values():
         if not p["alive"]:
             continue
@@ -369,21 +378,22 @@ def tick():
             continue
         hx=head["x"]
         hy=head["y"]
-        for qid,q in players.items():
-            if not q["alive"] or q is p or qid not in hitboxes:
+        # chunks near this head (sizes are at most 25, so reach is at most 50),
+        # checked in the same order as before: by snake, then along the body
+        near=sorted({c for c in gridquery(chunkgrid, hx, hy, 50, 50)},
+                    key=lambda c: (order[c[0]], c[1]))
+        for (qid,k,x0,x1,y0,y1) in near:
+            q=players.get(qid)
+            if q is None or q is p or not q["alive"]:
                 continue
             reach=p["size"]+q["size"]
-            body=q["body"]
-            for k,(x0,x1,y0,y1) in enumerate(hitboxes[qid]):
-                if hx<x0-reach or hx>x1+reach or hy<y0-reach or hy>y1+reach:
-                    continue   # this whole chunk is too far away
-                for seg in body[k*chunk:(k+1)*chunk]:
-                    dx=seg["x"]-hx
-                    dy=seg["y"]-hy
-                    if dx*dx+dy*dy<reach*reach:
-                        killsnake(p, "crash", q)   # q gets credit for the kill
-                        break
-                if not p["alive"]:
+            if hx<x0-reach or hx>x1+reach or hy<y0-reach or hy>y1+reach:
+                continue   # this whole chunk is too far away
+            for seg in q["body"][k*chunk:(k+1)*chunk]:
+                dx=seg["x"]-hx
+                dy=seg["y"]-hy
+                if dx*dx+dy*dy<reach*reach:
+                    killsnake(p, "crash", q)   # q gets credit for the kill
                     break
             if not p["alive"]:
                 break
@@ -425,6 +435,7 @@ def segstep(size):
 
 cell=500           # grid square size for finding what's near each player
 hitboxes={}        # pid -> chunk boxes, computed once per tick (crash checks + what to send)
+chunkgrid={}       # grid square -> chunks in it, built once per tick from hitboxes
 
 def gridadd(grid, x0, x1, y0, y1, item):
     for gx in range(int(x0//cell), int(x1//cell)+1):
@@ -445,16 +456,15 @@ async def broadcast():
     # is encoded once, and food is pre-encoded per grid square. A player's
     # message is then stitched together from those pieces. (Doing it per player
     # cost ~100,000 round() calls per tick with 40 players near long snakes.)
-    for pid,p in players.items():
-        if p["alive"] and p["body"] and pid not in hitboxes:
-            hitboxes[pid]=chunkboxes(p["body"])
     alive={pid for pid,p in players.items() if p["alive"] and p["body"]}
-    chunks={}
-    for pid,boxes in hitboxes.items():
-        if pid not in alive:
-            continue
-        for k,(x0,x1,y0,y1) in enumerate(boxes):
-            gridadd(chunks, x0, x1, y0, y1, (pid, k, x0, x1, y0, y1))
+    # reuse the chunk grid tick() just built; add anyone it doesn't have yet
+    # (only possible if a snake respawned between the tick and this broadcast)
+    chunks=chunkgrid
+    for pid in alive:
+        if pid not in hitboxes:
+            hitboxes[pid]=chunkboxes(players[pid]["body"])
+            for k,(x0,x1,y0,y1) in enumerate(hitboxes[pid]):
+                gridadd(chunks, x0, x1, y0, y1, (pid, k, x0, x1, y0, y1))
     steps={pid:segstep(players[pid]["size"]) for pid in alive}
     chunktext={}
     def chunkjson(pid, k):
@@ -468,10 +478,17 @@ async def broadcast():
             b=min((k+1)*chunk, len(body))
             chunktext[key]=",".join(f"{round(body[t]['x'])},{round(body[t]['y'])}" for t in range(a, b, step))
         return chunktext[key]
+    rangetext={}
     def rangesjson(pid, ks):
         # the chunks in view as stretches: [[start index,[x,y,x,y,...]],...]
+        # (players near each other see the same chunks, so this is cached too)
+        ks=tuple(sorted(ks))
+        key=(pid, ks)
+        if key not in rangetext:
+            rangetext[key]=buildranges(pid, ks)
+        return rangetext[key]
+    def buildranges(pid, ks):
         step=steps[pid]
-        ks=sorted(ks)
         out=[]
         i=0
         while i<len(ks):
@@ -522,6 +539,8 @@ async def broadcast():
         try:
             seen={}
             for (qid,ck,x0,x1,y0,y1) in gridquery(chunks, cx, cy, hw+25, hh+25):
+                if qid not in alive:
+                    continue   # died this tick
                 size=players[qid]["size"]
                 if x1+size>cx-hw and x0-size<cx+hw and y1+size>cy-hh and y0-size<cy+hh:
                     seen.setdefault(qid, set()).add(ck)
