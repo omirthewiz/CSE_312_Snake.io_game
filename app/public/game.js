@@ -134,6 +134,18 @@ let prevState = null;
 let currState = null;
 let currStateTime = 0;
 
+// Jitter buffer. Over Wi-Fi some updates arrive late (on Macs, AirDrop makes
+// the Wi-Fi briefly switch channels about twice a second, delaying packets by
+// ~100 ms). Drawing only the newest update made the camera stall and then jump.
+// Instead we keep recent updates, place them on the server's timeline using
+// their tick number "t", and draw slightly in the past, just far enough
+// behind to cover how late updates have recently been.
+const snapshots = [];        // recent updates, oldest first
+const offsetSamples = [];    // (server time - local time) for recent updates
+let clockOffset = null;      // from the earliest-arriving recent update
+let targetDelay = 100;       // ms behind the server we want to draw
+let renderDelay = 100;       // eases toward targetDelay so time never jumps
+
 // Input is only sent when it changes, and at most ~20 times/second.
 const INPUT_INTERVAL_MS = 50;
 let lastSentDir = null;
@@ -194,6 +206,7 @@ ws.onmessage = (event) => {
         prevState = currState;
         currState = message;
         currStateTime = performance.now();
+        bufferSnapshot(message);
 
         // Drawing happens in render(); the HUD only needs new data
         updateStatus(message);
@@ -421,14 +434,62 @@ function linkToPrevious(state, previousState) {
     }
 }
 
+function bufferSnapshot(state) {
+    const sample = state.t * TICK_MS - performance.now();
+
+    offsetSamples.push(sample);
+
+    if (offsetSamples.length > 60) {   // last ~3 seconds
+        offsetSamples.shift();
+    }
+
+    // The earliest arrival is the "on time" reference; how far the latest
+    // ones lag behind it is how much buffer we need (plus a little margin)
+    clockOffset = Math.max(...offsetSamples);
+    const worstLateness = clockOffset - Math.min(...offsetSamples);
+    targetDelay = Math.min(Math.max(worstLateness + 35, 50), 250);
+
+    snapshots.push(state);
+
+    if (snapshots.length > 30) {
+        snapshots.shift();
+    }
+}
+
 function interpolateState(now) {
-    if (!prevState) {
+    if (snapshots.length < 2 || clockOffset === null) {
         return currState;
     }
 
-    const t = Math.min((now - currStateTime) / TICK_MS, 1);
+    // grow fast when updates start arriving late, shrink slowly when it calms down
+    renderDelay += (targetDelay - renderDelay) * (targetDelay > renderDelay ? 0.15 : 0.01);
 
-    const snakes = currState.snakes.map(snake => {
+    // The moment on the server's timeline we draw: a little in the past
+    const renderMs = now + clockOffset - renderDelay;
+
+    // Last update at or before that moment (a) and the one after it (b)
+    let i = snapshots.length - 1;
+
+    while (i > 0 && snapshots[i].t * TICK_MS > renderMs) {
+        i--;
+    }
+
+    const a = snapshots[i];
+    const b = snapshots[i + 1];
+
+    if (!b) {
+        return a;   // nothing newer yet: hold the latest
+    }
+
+    const span = (b.t - a.t) * TICK_MS || TICK_MS;
+    const alpha = Math.min(Math.max((renderMs - a.t * TICK_MS) / span, 0), 1);
+
+    return blendState(b, alpha);
+}
+
+// Draw "state" at fraction t of the way from its previous update to itself
+function blendState(state, t) {
+    const snakes = state.snakes.map(snake => {
         if (!snake.from) {
             return snake;
         }
@@ -452,7 +513,7 @@ function interpolateState(now) {
         return { ...snake, body: body, head: head };
     });
 
-    return { ...currState, snakes: snakes };
+    return { ...state, snakes: snakes };
 }
 
 // Draw every animation frame instead of only when a message arrives

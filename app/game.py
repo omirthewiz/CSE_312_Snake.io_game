@@ -403,6 +403,7 @@ async def broadcast():
     allfood=[(round(f["x"]), round(f["y"])) for f in food]
     allpowerups=[{**pt(u), "kind":u["kind"]} for u in powerups]
     shared={"type":"state",
+            "t":frame,   # tick number: lets the browser place updates on the server's timeline
             "loot":[{**pt(u), "kind":u["kind"]} for u in loot],   # always sent: radar points to it
             "leader":findleader(),
             "events":events,
