@@ -4,6 +4,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 import game
 import auth
+import bots
 from fastapi import Request
 
 app = FastAPI()
@@ -27,6 +28,7 @@ async def ws(sock: WebSocket):
 @app.on_event("startup")
 async def startup():
     asyncio.create_task(game.loop())
+    asyncio.create_task(bots.runbots())
 
 # home page: index.html + "Logged in as <name>" / login links (Person 2)
 @app.get("/")

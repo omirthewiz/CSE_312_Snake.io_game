@@ -60,6 +60,72 @@ Certificate renewal (certificates last 90 days) uses the webroot that nginx alre
 `sudo certbot certonly --webroot -w /var/www/certbot -d your-domain`, then
 `sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml exec nginx nginx -s reload`.
 
-## Objective 4
 
-_TODO (Person 4): explain the AI bots here._
+## Objective 4 — Game Client and AI Bots
+
+### Game Client
+
+The game client is implemented using HTML, CSS, and JavaScript with the HTML5 Canvas API. It connects to the game server through the `/ws` WebSocket endpoint using the existing JWT authentication system.
+
+The server broadcasts the game state 20 times per second, and the client renders the updated state.
+
+Implemented features:
+
+- Real-time rendering of snake bodies, food, power-ups, and the shrinking safe zone.
+- A player-following camera that allows navigation throughout the 2000 × 2000 game world.
+- Mouse-based movement and Shift-based sprinting.
+- A live leaderboard ranking active players by snake body length.
+- Player statistics displaying score, active player count, and safe zone radius.
+- Visual warnings when the player leaves the safe zone.
+- A death screen displaying the cause of death and allowing players to respawn without refreshing the page.
+- A neon-themed interface with glowing food, distinct snake colors, directional eyes, and recognizable power-up icons.
+
+### Controls
+
+| Control | Action |
+|---|---|
+| Mouse | Steer the snake |
+| Hold Shift | Sprint |
+| Play Again | Respawn after death |
+
+### Power-ups
+
+| Power-up | Effect |
+|---|---|
+| Speed | Temporarily doubles movement speed |
+| Ghost | Temporarily allows passage through other snakes |
+| Magnet | Attracts nearby food |
+
+### AI Bots
+
+The AI bots are implemented in `app/bots.py` using a rule-based decision-making algorithm with predictive collision avoidance.
+
+Five automated players are created when the game server starts. Bots participate in the same game simulation as human players and use the existing game input handler to control their movement.
+
+Each bot evaluates its surroundings and performs the following actions:
+
+- **Food seeking:** Identifies nearby food within the safe zone.
+- **Collision avoidance:** Detects nearby snake body segments and evaluates potential movement paths to reduce collision risk.
+- **Zone avoidance:** Steers toward safer areas when approaching the shrinking zone boundary.
+- **Power-up collection:** Prioritizes nearby power-ups when selecting targets.
+- **Automatic respawning:** Rejoins the game after dying.
+
+The AI evaluates candidate headings by predicting future positions and assigning penalties to dangerous paths. It selects the direction with the lowest combined movement cost, collision risk, and zone risk.
+
+Bots operate server-side without requiring separate registered accounts or JWTs. Human player authentication remains unchanged.
+
+### Implementation Files
+
+| File | Responsibility |
+|---|---|
+| `app/public/index.html` | Game interface, leaderboard, statistics, and death screen |
+| `app/public/style.css` | Interface styling and neon visual theme |
+| `app/public/game.js` | WebSocket communication, canvas rendering, camera, controls, and leaderboard |
+| `app/bots.py` | AI behavior, target selection, predictive steering, and respawning |
+| `app/main.py` | Starts the AI bot task alongside the game simulation |
+
+### Testing
+
+The client and AI bots were tested locally using Docker Compose. Testing included player movement, sprinting, food collection, power-up rendering, zone damage, death and respawn, leaderboard updates, AI movement, collision avoidance, and human-bot interaction.
+
+No additional dependencies or manual bot setup are required. The bots start automatically when the application is launched.
