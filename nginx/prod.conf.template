@@ -27,6 +27,9 @@ server {
     ssl_session_cache shared:SSL:10m;
 
     add_header Strict-Transport-Security "max-age=31536000" always;
+    # every response gets nosniff (auth already sends it, so hide its copy to avoid a duplicate)
+    proxy_hide_header X-Content-Type-Options;
+    add_header X-Content-Type-Options "nosniff" always;
     client_max_body_size 1m;
 
     proxy_set_header Host $host;
