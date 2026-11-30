@@ -32,13 +32,17 @@ bountybonus=20     # length gained for eliminating the leader (the crowned snake
 leaderid=None
 events=[]          # one-off effects this tick (pickups), sent once then cleared
 zonestart=2700      # zone radius at the start of a round with 1 player...
-zoneperplayer=150   # ...+150 per extra human player (bots don't count)
-zonemax=4500
+zonestepplayers=4   # ...grows a step for every 4 extra human players (bots don't count):
+zonestepgrow=300    # +300 start radius per step
+zonemax=5400
+maxplayers=35       # human players allowed in the game at once (bots don't count)
+decaystart=500      # snakes longer than this...
+decayrate=400       # ...lose length/400 segments every second (2000 long -> 5/s)
 roundstart=zonestart   # the start radius this round has grown to
 zonegrowing=False      # true while the zone is expanding for new players (announced once)
 zone = {"x":W/2, "y":H/2, "r":zonestart}
 zonemin=900        # end-of-round circle with 1 player...
-zoneminperplayer=50   # ...+50 per extra human player
+zonestepend=100    # ...+100 per step
 zoneminmax=1800
 roundticks=8400    # a round (start -> end circle) takes ~7 minutes at any size
 frame=0
@@ -53,10 +57,10 @@ def humans():
     return sum(1 for p in players.values() if not p.get("bot"))
 
 def zonesize():
-    # bigger zone (and end circle) when more people play
-    extra=max(0, humans()-1)
-    return (min(zonestart+zoneperplayer*extra, zonemax),
-            min(zonemin+zoneminperplayer*extra, zoneminmax))
+    # bigger zone (and end circle) for every 4 extra human players
+    steps=max(0, humans()-1)//zonestepplayers
+    return (min(zonestart+zonestepgrow*steps, zonemax),
+            min(zonemin+zonestepend*steps, zoneminmax))
 
 def shrinkzone():
     global roundstart, zonegrowing
@@ -141,9 +145,20 @@ async def loop():
     # each tick is scheduled at an exact time (start + n/20s), so small
     # sleep overshoots don't add up and the rate stays at 20/s
     nexttick=time.monotonic()
+    sendevery=1        # send updates every 1st, 2nd or 3rd tick (20, 10 or ~7 per second)
+    tickms=sendms=0.0  # smoothed cost of a tick and of sending everyone their update
     while True:
+        a=time.monotonic()
         tick()
-        await broadcast()
+        b=time.monotonic()
+        tickms=tickms*0.9+(b-a)*1000*0.1
+        if frame%sendevery==0:
+            await broadcast()
+            sendms=sendms*0.8+(time.monotonic()-b)*1000*0.2
+            # Pick the highest update rate that fits in the 50 ms tick with room to
+            # spare. The game itself always runs 20 ticks/s, and the browser's
+            # buffer keeps movement smooth at 10 or ~7 updates/s under heavy load.
+            sendevery=next((n for n in (1, 2, 3) if tickms+sendms/n<=40), 3)
         nexttick+=1/20
         delay=nexttick-time.monotonic()
         if delay<0:
@@ -228,13 +243,18 @@ def respawn(p):
     p["alive"]=True
 
 def tick():
-    global frame, leaderid
+    global frame, leaderid   # (hitboxes is a dict that tick() refills in place)
     frame+=1
     feed[:]=[e for e in feed if frame-e["t"]<feedlife]
     spawnfood()
     spawnpowerups()
     spawnloot()
     shrinkzone()
+    # food grid (100px squares) so each snake only checks food near its head
+    foodgrid={}
+    for f in food:
+        foodgrid.setdefault((int(f["x"]//100), int(f["y"]//100)), []).append(f)
+    eaten=set()
     # move + eat
     for p in players.values():
         if not p["alive"]:
@@ -255,18 +275,24 @@ def tick():
         ny=head["y"]+math.sin(p["dir"])*sp
         p["body"].insert(0, {"x":nx, "y":ny})
         p["size"]=min(5+len(p["body"])*0.15, 25)
+        # only food in the 100px squares around the head (magnet reach is 100px)
+        gx=int(nx//100)
+        gy=int(ny//100)
+        near=[f for ix in (gx-1, gx, gx+1) for iy in (gy-1, gy, gy+1)
+              for f in foodgrid.get((ix, iy), ()) if id(f) not in eaten]
         if p["magnet"]>0:
-            for f in food:
+            for f in near:
                 dx=nx-f["x"]
                 dy=ny-f["y"]
                 if dx*dx+dy*dy<10000:
                     f["x"]+=dx*0.2
                     f["y"]+=dy*0.2
-        for f in food[:]:
+        reach=(p["size"]+5)**2
+        for f in near:
             dx=f["x"]-nx
             dy=f["y"]-ny
-            if dx*dx+dy*dy<(p["size"]+5)**2:
-                food.remove(f)
+            if dx*dx+dy*dy<reach:
+                eaten.add(id(f))
                 p["grow"]+=6 if p["frenzy"]>0 else 3   # frenzy: food worth 2x
         for u in powerups[:]:
             dx=u["x"]-nx
@@ -292,11 +318,18 @@ def tick():
             p["body"].pop()
         if sprinting and frame%5==0 and len(p["body"])>1:
             p["body"].pop()
+        if frame%20==0 and len(p["body"])>decaystart:
+            # very long snakes slowly lose length, so no snake grows forever
+            # (one bot reached 8000 segments and slowed the whole server)
+            del p["body"][-max(1, len(p["body"])//decayrate):]
+    if eaten:
+        food[:]=[f for f in food if id(f) not in eaten]
     # zone damage + death
     leaderid=findleader()   # who wears the crown when collisions are checked
     # bounding box of every 16-segment chunk of every body, so crash checks only
     # look at segments near a head instead of every segment of every snake
-    hitboxes={id(q):chunkboxes(q["body"]) for q in players.values() if q["alive"]}
+    hitboxes.clear()
+    hitboxes.update({qid:chunkboxes(q["body"]) for qid,q in players.items() if q["alive"]})
     for p in players.values():
         if not p["alive"]:
             continue
@@ -336,12 +369,12 @@ def tick():
             continue
         hx=head["x"]
         hy=head["y"]
-        for q in players.values():
-            if not q["alive"] or q is p or id(q) not in hitboxes:
+        for qid,q in players.items():
+            if not q["alive"] or q is p or qid not in hitboxes:
                 continue
             reach=p["size"]+q["size"]
             body=q["body"]
-            for k,(x0,x1,y0,y1) in enumerate(hitboxes[id(q)]):
+            for k,(x0,x1,y0,y1) in enumerate(hitboxes[qid]):
                 if hx<x0-reach or hx>x1+reach or hy<y0-reach or hy>y1+reach:
                     continue   # this whole chunk is too far away
                 for seg in body[k*chunk:(k+1)*chunk]:
@@ -370,75 +403,112 @@ viewmargin=70      # extra room for snake thickness, names and movement between 
 chunk=16           # long bodies are checked in chunks of 16 segments, not one by one
 
 def chunkboxes(body):
-    # (min x, max x, min y, max y) of each 16-segment chunk of a body
+    # (min x, max x, min y, max y) of each 16-segment chunk of a body, built
+    # from every 4th segment and widened by 24px. Neighbouring segments are at
+    # most 8px apart, so the box always contains the whole chunk (crash checks
+    # then test the real segments), at a quarter of the cost.
     boxes=[]
     for i in range(0, len(body), chunk):
-        part=body[i:i+chunk]
+        part=body[i:i+chunk:4]
+        if i+chunk>=len(body):
+            part=part+[body[-1]]   # make sure the tail end is inside the last box
         xs=[seg["x"] for seg in part]
         ys=[seg["y"] for seg in part]
-        boxes.append((min(xs), max(xs), min(ys), max(ys)))
+        boxes.append((min(xs)-24, max(xs)+24, min(ys)-24, max(ys)+24))
     return boxes
 
-def bodyinfo(p):
-    # once per tick per snake: whole-number [x0,y0,x1,y1,...] + a bounding box per chunk
-    flat=[]
-    boxes=[]
-    body=p["body"]
-    for i in range(0, len(body), chunk):
-        part=body[i:i+chunk]
-        xs=[seg["x"] for seg in part]
-        ys=[seg["y"] for seg in part]
-        boxes.append((min(xs), max(xs), min(ys), max(ys)))
-        for seg in part:
-            flat.append(round(seg["x"]))
-            flat.append(round(seg["y"]))
-    return flat, boxes
-
 def segstep(size):
-    # thick snakes: send every 2nd/3rd segment. Segments are 4px apart (8 when
-    # sprinting), so the gap stays smaller than the snake's radius and the
+    # thick snakes: send every 2nd/3rd/4th segment. Segments are 4px apart (8
+    # when sprinting), so the gap stays well under the snake's width and the
     # body still looks solid. Thin snakes send every segment.
-    return 1 if size<16 else 2 if size<24 else 3
+    return 1 if size<14 else 2 if size<18 else 3 if size<22 else 4
 
-def visible(flat, boxes, size, cx, cy, hw, hh):
-    # the stretches of a body that are in view: [[start index, [x,y,x,y,...]], ...]
-    # Only segments whose index is a multiple of the step are sent, so the same
-    # segments are picked every tick and the client's smoothing stays stable.
-    step=segstep(size)
-    ranges=[]
-    start=None
-    n=len(flat)//2
-    for k in range(len(boxes)+1):   # one extra step closes a stretch that reaches the tail
-        inview=False
-        if k<len(boxes):
-            x0,x1,y0,y1=boxes[k]
-            inview=x1+size>cx-hw and x0-size<cx+hw and y1+size>cy-hh and y0-size<cy+hh
-        if inview and start is None:
-            start=k
-        elif not inview and start is not None:
-            a=-(-start*chunk//step)*step   # first index >= the stretch start that is a multiple of step
-            b=min(k*chunk, n)
-            part=[]
-            for i in range(a, b, step):
-                part.append(flat[2*i])
-                part.append(flat[2*i+1])
-            if part:
-                ranges.append([a, part])
-            start=None
-    return ranges
+cell=500           # grid square size for finding what's near each player
+hitboxes={}        # pid -> chunk boxes, computed once per tick (crash checks + what to send)
+
+def gridadd(grid, x0, x1, y0, y1, item):
+    for gx in range(int(x0//cell), int(x1//cell)+1):
+        for gy in range(int(y0//cell), int(y1//cell)+1):
+            grid.setdefault((gx,gy), []).append(item)
+
+def gridquery(grid, cx, cy, hw, hh):
+    for gx in range(int((cx-hw)//cell), int((cx+hw)//cell)+1):
+        for gy in range(int((cy-hh)//cell), int((cy+hh)//cell)+1):
+            yield from grid.get((gx,gy), ())
+
+foodcell=300       # smaller squares for food, since whole squares are sent
 
 async def broadcast():
-    info={pid:bodyinfo(p) for pid,p in players.items() if p["alive"] and p["body"]}
-    allfood=[(round(f["x"]), round(f["y"])) for f in food]
+    # Many players often see the same parts of the same long snakes, so the
+    # work is done once per tick and reused: each body chunk is rounded and
+    # turned into JSON text the first time anyone needs it, each snake's info
+    # is encoded once, and food is pre-encoded per grid square. A player's
+    # message is then stitched together from those pieces. (Doing it per player
+    # cost ~100,000 round() calls per tick with 40 players near long snakes.)
+    for pid,p in players.items():
+        if p["alive"] and p["body"] and pid not in hitboxes:
+            hitboxes[pid]=chunkboxes(p["body"])
+    alive={pid for pid,p in players.items() if p["alive"] and p["body"]}
+    chunks={}
+    for pid,boxes in hitboxes.items():
+        if pid not in alive:
+            continue
+        for k,(x0,x1,y0,y1) in enumerate(boxes):
+            gridadd(chunks, x0, x1, y0, y1, (pid, k, x0, x1, y0, y1))
+    steps={pid:segstep(players[pid]["size"]) for pid in alive}
+    chunktext={}
+    def chunkjson(pid, k):
+        # "x,y,x,y,..." for the segments of chunk k whose index is a multiple of
+        # the step (the same segments every tick, so the client's smoothing is stable)
+        key=(pid, k)
+        if key not in chunktext:
+            body=players[pid]["body"]
+            step=steps[pid]
+            a=-(-k*chunk//step)*step
+            b=min((k+1)*chunk, len(body))
+            chunktext[key]=",".join(f"{round(body[t]['x'])},{round(body[t]['y'])}" for t in range(a, b, step))
+        return chunktext[key]
+    def rangesjson(pid, ks):
+        # the chunks in view as stretches: [[start index,[x,y,x,y,...]],...]
+        step=steps[pid]
+        ks=sorted(ks)
+        out=[]
+        i=0
+        while i<len(ks):
+            j=i
+            while j+1<len(ks) and ks[j+1]==ks[j]+1:
+                j+=1
+            texts=[(k, chunkjson(pid, k)) for k in range(ks[i], ks[j]+1)]
+            texts=[(k, t) for k,t in texts if t]
+            if texts:
+                a=-(-texts[0][0]*chunk//step)*step
+                out.append(f"[{a},[{','.join(t for _,t in texts)}]]")
+            i=j+1
+        return "["+",".join(out)+"]"
+    # every snake's name/length/head for the leaderboard, crown and radar:
+    # the same for every player, so it's encoded once per tick
+    infos=[]
+    for pid,p in players.items():
+        info={"id":pid, "name":p["name"], "alive":p["alive"], "len":len(p["body"]),
+              "size":round(p["size"],1), "ghost":p["ghost"]>0, "kills":p["kills"]}
+        if pid in alive:
+            info["head"]=[round(p["body"][0]["x"]), round(p["body"][0]["y"])]
+            info["s"]=steps[pid]   # sent segments are this many apart
+        infos.append(info)
+    snakestext=json.dumps(infos, separators=(",",":"))
+    foodgrid={}
+    for f in food:
+        foodgrid.setdefault((int(f["x"]//foodcell), int(f["y"]//foodcell)), []).append(f"{round(f['x'])},{round(f['y'])}")
+    foodtext={key:",".join(v) for key,v in foodgrid.items()}
     allpowerups=[{**pt(u), "kind":u["kind"]} for u in powerups]
-    shared={"type":"state",
+    shared=json.dumps({"type":"state",
             "t":frame,   # tick number: lets the browser place updates on the server's timeline
             "loot":[{**pt(u), "kind":u["kind"]} for u in loot],   # always sent: radar points to it
             "leader":findleader(),
             "events":events,
             "feed":[{k:e[k] for k in ("id","kind","victim","killer")} for e in feed],
             "zone":{**pt(zone), "r":round(zone["r"],1)},
-            "world":{"w":W,"h":H}}
+            "world":{"w":W,"h":H}}, separators=(",",":"))[:-1]
     for pid,p in list(players.items()):
         if p.get("bot"):
             continue   # bots read the game state directly; nobody reads their messages
@@ -450,11 +520,23 @@ async def broadcast():
         hh=viewhalf*k+viewmargin
         hw=viewhalf*k*p.get("aspect", 2.0)+viewmargin
         try:
-            msg=json.dumps({**shared,
-                "snakes":snapshot(pid, info, cx, cy, hw, hh),
-                "food":[v for (x,y) in allfood if abs(x-cx)<hw and abs(y-cy)<hh for v in (x,y)],
-                "powerups":[u for u in allpowerups if abs(u["x"]-cx)<hw and abs(u["y"]-cy)<hh]},
-                separators=(",",":"))
+            seen={}
+            for (qid,ck,x0,x1,y0,y1) in gridquery(chunks, cx, cy, hw+25, hh+25):
+                size=players[qid]["size"]
+                if x1+size>cx-hw and x0-size<cx+hw and y1+size>cy-hh and y0-size<cy+hh:
+                    seen.setdefault(qid, set()).add(ck)
+            # body stretches only for the snakes near this player: {"id": ranges}
+            bodies="{"+",".join(f'"{qid}":{rangesjson(qid, ks)}' for qid,ks in seen.items())+"}"
+            me=json.dumps({"perks":{t:p[t] for t in timers if p[t]>0},   # ticks left on YOUR perks
+                           "reason":p.get("deathreason",""),
+                           "killer":p.get("killedby","")}, separators=(",",":"))
+            cells=[foodtext[(gx,gy)]
+                   for gx in range(int((cx-hw)//foodcell), int((cx+hw)//foodcell)+1)
+                   for gy in range(int((cy-hh)//foodcell), int((cy+hh)//foodcell)+1)
+                   if (gx,gy) in foodtext]
+            pw=[u for u in allpowerups if abs(u["x"]-cx)<hw and abs(u["y"]-cy)<hh]
+            msg=(shared+',"snakes":'+snakestext+',"bodies":'+bodies+',"me":'+me
+                 +',"food":['+",".join(cells)+'],"powerups":'+json.dumps(pw, separators=(",",":"))+"}")
         except Exception:
             traceback.print_exc()   # a bug here must show up in the logs, not silently stop updates
             continue
@@ -463,22 +545,3 @@ async def broadcast():
         except Exception:
             pass   # player just disconnected
     events.clear()   # each effect is sent exactly once
-
-def snapshot(viewer, info, cx, cy, hw, hh):
-    # every snake's name/length/head (leaderboard, crown, radar), but body
-    # segments only for the stretches near this viewer ("r")
-    snakes=[]
-    for pid,p in players.items():
-        s={"id":pid, "name":p["name"], "alive":p["alive"], "len":len(p["body"]),
-           "size":round(p["size"],1), "ghost":p["ghost"]>0, "kills":p["kills"], "r":[]}
-        if pid in info:
-            flat, boxes=info[pid]
-            s["head"]=flat[0:2]
-            s["r"]=visible(flat, boxes, p["size"], cx, cy, hw, hh)
-            s["s"]=segstep(p["size"])   # sent segments are this many apart
-        if pid==viewer:
-            s["perks"]={k:p[k] for k in timers if p[k]>0}   # ticks left on each of YOUR perks
-            s["reason"]=p.get("deathreason","")
-            s["killer"]=p.get("killedby","")
-        snakes.append(s)
-    return snakes

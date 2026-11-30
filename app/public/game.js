@@ -210,6 +210,13 @@ const onSocketMessage = (event) => {
         playerId = message.id;
     }
 
+    if (message.type === "full") {
+        gameFull = true;
+        document.getElementById("full-max").textContent = message.max;
+        document.getElementById("full").hidden = false;
+        status.textContent = "Game is full";
+    }
+
     if (message.type === "state") {
         lastStateTime = performance.now();
         decodeState(message);
@@ -257,7 +264,13 @@ setInterval(() => {
     }
 }, 1000);
 
+let gameFull = false;
+
 const onSocketClose = () => {
+    if (gameFull) {
+        return;   // the "game is full" screen is already showing
+    }
+
     status.textContent = "Disconnected";
 
     // The server refuses the game connection without a valid login
@@ -394,7 +407,16 @@ function updateStatus(state) {
 // lists, plus every snake's head and length. Turn that into {x, y} segments
 // and remember each segment's index in the full body (idx).
 function decodeState(state) {
+    const bodies = state.bodies || {};
+
     for (const snake of state.snakes) {
+        // body stretches near us (if any), and our own perks / death info
+        snake.r = bodies[snake.id] || [];
+
+        if (snake.id === playerId && state.me) {
+            Object.assign(snake, state.me);
+        }
+
         const step = snake.s || 1;
         const body = [];
         const idx = [];
@@ -1283,3 +1305,5 @@ if (loggedIn) {
 } else {
     status.textContent = "Not logged in";
 }
+
+document.getElementById("full-retry").addEventListener("click", () => location.reload());

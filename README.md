@@ -33,10 +33,12 @@ Named volumes keep data across `docker compose down && up`: `dbdata` (users), `a
 | Hold Shift | Sprint (costs length) |
 | Esc / ⚙ | Settings: show/hide kill feed, leaderboard and names, glow effects, fullscreen, log out, and a how-to-play list |
 
-- **The storm:** the safe zone shrinks over a ~7-minute round, then resets to full size. It starts at radius 2700 and ends at 900 with one player, and grows by 150 (end circle by 50) for each extra human player, up to 4500 / 1800, smoothly even mid-round. Leaving the zone costs 30% of your length, then 12% every second you stay outside.
+- **The storm:** the safe zone shrinks over a ~7-minute round, then resets to full size. It starts at radius 2700 and ends at 900 with one player; for every 4 extra human players it grows by 300 (end circle by 100), up to 5400 / 1800, smoothly even mid-round, with a banner announcing it. Leaving the zone costs 30% of your length, then 12% every second you stay outside.
 - **Storm loot:** rare gold pickups that spawn just outside the zone (risk vs. reward). 💎 gives +50 length, loot perks last longer and each gives +10 length, and ☂️ Storm Suit (loot only) blocks zone damage for 5 s.
 - **Kills and bounty:** if a snake crashes into your body, you get the kill (kill feed, ⚔ count on the leaderboard and a hitmarker). The longest snake wears a 👑; eliminating it gives +20 length and double food.
 - **Spawning:** you spawn at the spot farthest from other snakes with 2 s of protection.
+- **Very long snakes** (over 500) slowly lose length (length/400 per second), so no snake grows forever.
+- **Up to 35 human players** per game (bots don't count); anyone beyond that sees "Game is full" with a retry button.
 
 | Perk | Effect (normal / storm loot) |
 |---|---|
@@ -49,8 +51,9 @@ Named volumes keep data across `docker compose down && up`: `dbdata` (users), `a
 
 ## Networking & performance
 
-- **20 updates per second** at an exact rate (each tick is scheduled at a fixed time).
+- **The game runs 20 ticks per second** at an exact rate. Updates are sent 20 times per second; under heavy load (big crowd + long snakes) the server measures its own cost and drops to 10 or ~7 updates per second so it never falls behind.
 - **Each player only receives what is near them:** the parts of snakes and the food inside their view, plus every snake's name, length and head for the leaderboard and radar. Long bodies are checked in 16-segment chunks, positions are sent as compact number lists, and thick snakes send every 2nd/3rd segment. With 1300-1800-long snakes this cut updates from ~100 KB to ~11 KB.
+- **Cheap to build:** body chunks and food go into a grid of squares each tick, so each player's update only looks at the squares around their view; each body chunk is encoded once per tick and shared by everyone who can see it. WebSocket compression is off because compressing every update cost more CPU than the bandwidth it saved.
 - **Smooth over Wi-Fi:** the browser keeps recent updates and draws slightly in the past (adaptive: ~50 ms on a clean connection, more when updates arrive late), so late packets don't make the screen stall and jump.
 - **Robustness:** player input is validated (bad messages can't freeze the server), the drawing loop can't be stopped by an error, and the page reconnects by itself if updates stop (e.g. after a redeploy).
 

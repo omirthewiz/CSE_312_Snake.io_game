@@ -16,6 +16,11 @@ async def ws(sock: WebSocket):
         await sock.close(code=1008)
         return
     await sock.accept()
+    if game.humans()>=game.maxplayers:
+        # game is full: tell the browser, then close (it shows "try again")
+        await sock.send_json({"type":"full", "max":game.maxplayers})
+        await sock.close(code=1013)
+        return
     pid=game.addplayer(sock, name=username)
     await sock.send_json({"type":"welcome", "id":pid})
     try:
