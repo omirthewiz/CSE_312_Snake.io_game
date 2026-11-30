@@ -21,10 +21,12 @@ import math
 import game
 
 BOT_COUNT = 5
-# Bots re-plan ~7 times/second. Planning every tick (0.05) blocked the game
+# Bots re-plan 4 times/second. Planning every tick (0.05) blocked the game
 # loop once snakes got long, which lagged the game for every player.
-BOT_UPDATE_INTERVAL = 0.15
-LOOKAHEAD_STEPS = 12
+# Slower reactions (0.25s) and a shorter look-ahead (8 steps) also make the
+# bots a bit easier to trap now that snakes turn faster.
+BOT_UPDATE_INTERVAL = 0.25
+LOOKAHEAD_STEPS = 8
 ZONE_MARGIN = 45
 
 
