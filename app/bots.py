@@ -91,10 +91,18 @@ def choose_target(player):
     return game.zone
 
 
-def nearby_obstacles(bot_id, head):
-    """Find nearby segments belonging to other snakes."""
+# Only the closest body points matter for steering. With several long snakes
+# nearby there could be hundreds within 200px, and checking every one for
+# every candidate direction made a bot round take 30-60 ms (lag for everyone).
+MAX_OBSTACLES = 40
 
-    obstacles = []
+
+def nearby_obstacles(bot_id, head):
+    """Find the closest segments belonging to other snakes."""
+
+    hx = head["x"]
+    hy = head["y"]
+    found = []
 
     for pid, other in game.players.items():
         if pid == bot_id or not other["alive"]:
@@ -103,12 +111,16 @@ def nearby_obstacles(bot_id, head):
         # Every 3rd segment is enough: segments are only 4-8px apart, while
         # the safety distance is 20px+, so the gaps are still covered.
         for segment in other["body"][::3]:
-            if distance(head, segment) < 200:
-                obstacles.append(
-                    (segment, other["size"])
-                )
+            dx = segment["x"] - hx
+            dy = segment["y"] - hy
+            d2 = dx * dx + dy * dy
 
-    return obstacles
+            if d2 < 40000:   # within 200px
+                found.append((d2, segment, other["size"]))
+
+    found.sort(key=lambda item: item[0])
+
+    return [(segment, size) for _, segment, size in found[:MAX_OBSTACLES]]
 
 
 def evaluate_direction(player, heading, target, obstacles):
@@ -215,6 +227,41 @@ def choose_direction(bot_id, player):
     )
 
 
+def plan_bot(bot_id):
+    """Respawn a dead bot, or pick its next direction."""
+
+    player = game.players.get(bot_id)
+
+    if player is None:
+        return
+
+    # Automatically respawn dead bots.
+    if not player["alive"]:
+        game.handleinput(
+            bot_id,
+            {"type": "respawn"}
+        )
+        return
+
+    if not player["body"]:
+        return
+
+    direction = choose_direction(
+        bot_id,
+        player
+    )
+
+    # Use the same input handler as humans.
+    game.handleinput(
+        bot_id,
+        {
+            "type": "input",
+            "dir": direction,
+            "sprint": False
+        }
+    )
+
+
 async def runbots(count=BOT_COUNT):
     """Spawn bots and continuously update their inputs."""
 
@@ -229,39 +276,12 @@ async def runbots(count=BOT_COUNT):
     try:
         while True:
 
+            # Plan one bot at a time with a short pause in between, so the work
+            # is spread over the game's ticks instead of one spike every 0.25s.
+            # Each bot is still re-planned every BOT_UPDATE_INTERVAL.
             for bot_id in bot_ids:
-                player = game.players.get(bot_id)
-
-                if player is None:
-                    continue
-
-                # Automatically respawn dead bots.
-                if not player["alive"]:
-                    game.handleinput(
-                        bot_id,
-                        {"type": "respawn"}
-                    )
-                    continue
-
-                if not player["body"]:
-                    continue
-
-                direction = choose_direction(
-                    bot_id,
-                    player
-                )
-
-                # Use the same input handler as humans.
-                game.handleinput(
-                    bot_id,
-                    {
-                        "type": "input",
-                        "dir": direction,
-                        "sprint": False
-                    }
-                )
-
-            await asyncio.sleep(BOT_UPDATE_INTERVAL)
+                plan_bot(bot_id)
+                await asyncio.sleep(BOT_UPDATE_INTERVAL / len(bot_ids))
 
     finally:
         for bot_id in bot_ids:
