@@ -256,11 +256,11 @@ respawnBtn.addEventListener("click", () => {
 });
 
 // Helper function for drawing circles
-function circle(x, y, radius, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fill();
+function circle(x, y, radius, color, c = ctx) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.arc(x, y, radius, 0, Math.PI * 2);
+    c.fill();
 }
 
 // Death screen and zone warning (runs when a new state arrives)
@@ -535,7 +535,11 @@ function draw(state) {
 
     // Draw snakes
     for (const snake of state.snakes) {
-        drawSnake(snake, snake.id === state.leader);
+        if (snake.ghost) {
+            drawGhost(snake, snake.id === state.leader);
+        } else {
+            drawSnake(snake, snake.id === state.leader);
+        }
     }
 
     ctx.restore();
@@ -742,7 +746,40 @@ function drawGrid() {
     ctx.stroke();
 }
 
-function drawSnake(snake, isLeader) {
+// Ghosts are drawn solid onto this hidden canvas, then pasted with one
+// transparency value. Drawing them straight onto the screen at low opacity
+// didn't work: a snake is hundreds of overlapping circles, and the overlaps
+// stacked up until the snake looked almost solid.
+const ghostCanvas = document.createElement("canvas");
+const ghostCtx = ghostCanvas.getContext("2d");
+
+function drawGhost(snake, isLeader) {
+    if (ghostCanvas.width !== canvas.width || ghostCanvas.height !== canvas.height) {
+        ghostCanvas.width = canvas.width;
+        ghostCanvas.height = canvas.height;
+    }
+
+    ghostCtx.setTransform(1, 0, 0, 1, 0, 0);
+    ghostCtx.clearRect(0, 0, ghostCanvas.width, ghostCanvas.height);
+    ghostCtx.setTransform(scale, 0, 0, scale, 0, 0);
+    ghostCtx.translate(-cameraX, -cameraY);
+
+    drawSnake(snake, isLeader, ghostCtx);
+
+    // Your own ghost flickers 45-75% so you can still steer; other players'
+    // ghosts are a steady, very faint 18%
+    const alpha = snake.id === playerId
+        ? 0.45 + 0.3 * (0.5 + 0.5 * Math.sin(performance.now() / 90))
+        : 0.18;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(ghostCanvas, 0, 0);
+    ctx.restore();
+}
+
+function drawSnake(snake, isLeader, c = ctx) {
     if (!snake.alive || snake.body.length === 0) {
         return;
     }
@@ -761,37 +798,25 @@ function drawSnake(snake, isLeader) {
 
     const radius = snake.size;
 
-    ctx.save();
-
-    // Ghost (power-up or spawn protection)
-    const isMe = snake.id === playerId;
-
-    if (snake.ghost && isMe) {
-        // Your own ghost: see-through and flickering (45-75%) so you know
-        // it's on, but still easy to follow
-        ctx.globalAlpha = 0.45 + 0.3 * (0.5 + 0.5 * Math.sin(performance.now() / 90));
-    } else if (snake.ghost) {
-        // Other players' ghosts: very faint (but still visible) and steady
-        ctx.globalAlpha = 0.18;
-    }
+    c.save();
 
     // Draw from tail to head
     for (let i = snake.body.length - 1; i >= 0; i--) {
         const segment = snake.body[i];
         const color = colors[Math.floor(i / 4) % 2];
 
-        circle(segment.x, segment.y, radius, color);
+        circle(segment.x, segment.y, radius, color, c);
     }
 
     const head = snake.body[0];
 
     // Glowing head
-    ctx.shadowColor = colors[0];
-    ctx.shadowBlur = settings.glow ? 12 : 0;
+    c.shadowColor = colors[0];
+    c.shadowBlur = settings.glow ? 12 : 0;
 
-    circle(head.x, head.y, radius, colors[0]);
+    circle(head.x, head.y, radius, colors[0], c);
 
-    ctx.shadowBlur = 0;
+    c.shadowBlur = 0;
 
     // Determine which direction the snake is facing
     const neck = snake.body[1] || head;
@@ -811,37 +836,25 @@ function drawSnake(snake, isLeader) {
         const eyeY = head.y
             + Math.sin(eyeAngle) * radius * 0.55;
 
-        circle(eyeX, eyeY, radius * 0.27, "#ffffff");
+        circle(eyeX, eyeY, radius * 0.27, "#ffffff", c);
 
         circle(
             eyeX + Math.cos(angle) * radius * 0.1,
             eyeY + Math.sin(angle) * radius * 0.1,
             radius * 0.13,
-            "#08121a"
+            "#08121a",
+            c
         );
     }
 
-    // Dashed ring around a ghost's head (faint on other players)
-    if (snake.ghost) {
-        ctx.save();
-        ctx.globalAlpha = isMe ? 0.9 : 0.3;
-        ctx.setLineDash([5, 5]);
-        ctx.strokeStyle = "#e9d5ff";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(head.x, head.y, radius + 7, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-    }
-
     // Username
-    ctx.fillStyle = colors[0];
-    ctx.font = "bold 12px Arial";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
+    c.fillStyle = colors[0];
+    c.font = "bold 12px Arial";
+    c.textAlign = "center";
+    c.textBaseline = "alphabetic";
 
     if (settings.names) {
-        ctx.fillText(
+        c.fillText(
             snake.name,
             head.x,
             head.y - radius - 12
@@ -850,9 +863,9 @@ function drawSnake(snake, isLeader) {
 
     // Bounty crown on the leader
     if (isLeader) {
-        ctx.font = "20px Arial";
-        ctx.fillText("👑", head.x, head.y - radius - 28);
+        c.font = "20px Arial";
+        c.fillText("👑", head.x, head.y - radius - 28);
     }
 
-    ctx.restore();
+    c.restore();
 }
