@@ -54,7 +54,9 @@ def inside_zone(point, margin=0):
 
 def spawnbot(name):
     """Register a bot using the existing game server."""
-    return game.addplayer(BotSocket(), name=name)
+    bot_id = game.addplayer(BotSocket(), name=name)
+    game.players[bot_id]["bot"] = True   # bots don't count toward zone size
+    return bot_id
 
 
 def choose_target(player):

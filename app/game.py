@@ -6,8 +6,9 @@ H=4800
 players = {}
 nextid = 1
 food = []
-foodcount=300      # food kept on the map (scaled with the zone's area)
-powerupcount=20
+foodcount=340      # food kept on the map with 1 player...
+foodperplayer=20   # ...plus this much per extra human player (max 700)
+powerupcount=22    # power-ups with 1 player, +1 per extra human player (max 40)
 maxfood=600        # dead snakes drop food; cap it so the list can't grow forever
 powerups = []
 loot = []          # storm loot: rare, stronger pickups that only spawn OUTSIDE the zone
@@ -30,10 +31,15 @@ feedid=0           # every feed entry gets a unique id, so clients can spot new 
 bountybonus=20     # length gained for eliminating the leader (the crowned snake)
 leaderid=None
 events=[]          # one-off effects this tick (pickups), sent once then cleared
-zonestart=2400
+zonestart=2700      # zone radius at the start of a round with 1 player...
+zoneperplayer=150   # ...+150 per extra human player (bots don't count)
+zonemax=4500
+roundstart=zonestart   # the start radius this round has grown to
 zone = {"x":W/2, "y":H/2, "r":zonestart}
-zonemin=800        # end-of-round circle: big enough to still move around in
-zoneshrink=0.2     # per tick: a full round (2400 -> 800) takes ~7 minutes
+zonemin=900        # end-of-round circle with 1 player...
+zoneminperplayer=50   # ...+50 per extra human player
+zoneminmax=1800
+roundticks=8400    # a round (start -> end circle) takes ~7 minutes at any size
 frame=0
 speed=4
 turn=.30          # max turn per tick (radians): a U-turn takes ~0.5s
@@ -42,11 +48,28 @@ zonehit=.30        # crossing out of the zone costs 30% of your length...
 zonedrain=.12      # ...then 12% more every second you stay outside
 zonehitcd=60       # the 25% hit can happen at most once every 3s (no repeat hits on the edge)
 
+def humans():
+    return sum(1 for p in players.values() if not p.get("bot"))
+
+def zonesize():
+    # bigger zone (and end circle) when more people play
+    extra=max(0, humans()-1)
+    return (min(zonestart+zoneperplayer*extra, zonemax),
+            min(zonemin+zoneminperplayer*extra, zoneminmax))
+
 def shrinkzone():
-    if zone["r"]>zonemin:
-        zone["r"]-=zoneshrink
+    global roundstart
+    start, end=zonesize()
+    if start>roundstart:
+        # players joined mid-round: grow the zone a little each tick until it fits them
+        grow=min(start-roundstart, 2)
+        roundstart+=grow
+        zone["r"]+=grow
+    if zone["r"]>end:
+        zone["r"]-=max(roundstart-end, 0)/roundticks
     else:
-        zone["r"]=zonestart   # new round: back to full size so snakes spread out again
+        roundstart=start      # new round: back to full size so snakes spread out again
+        zone["r"]=start
         loot.clear()          # old loot would now be inside the zone
 
 def spawnpoint():
@@ -118,13 +141,14 @@ async def loop():
         await asyncio.sleep(delay)
 
 def spawnfood():
-    while len(food)<foodcount:
+    extra=max(0, humans()-1)
+    while len(food)<min(foodcount+foodperplayer*extra, 700):
         a=random.random()*math.pi*2
         rr=random.random()*zone["r"]
         food.append({"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr})
 
 def spawnpowerups():
-    while len(powerups)<powerupcount:
+    while len(powerups)<min(powerupcount+max(0, humans()-1), 40):
         kind=random.choice(perkkinds)
         a=random.random()*math.pi*2
         rr=random.random()*zone["r"]
