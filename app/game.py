@@ -13,7 +13,7 @@ zone = {"x":W/2, "y":H/2, "r":zonestart}
 zonemin=200
 frame=0
 speed=4
-turn=.15
+turn=.30          # max turn per tick (radians): a U-turn takes ~0.5s
 spawnprotect=40    # ticks of ghost after (re)spawning = 2s at 20/s
 
 def shrinkzone():
