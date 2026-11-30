@@ -1,6 +1,6 @@
 # CSE_312_Snake.io_game
 
-CSE 312 team project: a multiplayer Snake.io game with power-ups scattered around the map, a "storm" that shrinks the play area over time, and AI enemies.
+**SlitherStorm** is our CSE 312 team project: a multiplayer snake game with power-ups scattered around the map, a "storm" that shrinks the play area over time, and AI enemies.
 
 **Live app:** https://slitherstorm.xyz
 

@@ -202,7 +202,7 @@ def render_form(request, kind, error="", username="", status=200):
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{html.escape(f["title"])} - snake.io</title>
+  <title>{html.escape(f["title"])} - SlitherStorm</title>
   <style>
     /* Neon theme matching the game. Inline only: the CSP blocks external files. */
     * {{ box-sizing: border-box; }}
@@ -252,7 +252,7 @@ def render_form(request, kind, error="", username="", status=200):
         <circle cx="12" cy="10" r="3" fill="#fbbf24"/><circle cx="66" cy="8" r="3" fill="#fb7185"/>
         <circle cx="112" cy="36" r="3" fill="#38bdf8"/>
       </svg>
-      <p class="wordmark">snake.io</p>
+      <p class="wordmark">SlitherStorm</p>
     </div>
     <h1>{html.escape(f["title"])}</h1>
     {error_html}
