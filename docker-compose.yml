@@ -1,41 +1,54 @@
+# Local / grading setup:  docker compose up   ->  http://localhost:8080
+# Production (HTTPS):     see README "Deploying" (adds docker-compose.prod.yml)
+#
+# Secrets come from a gitignored .env file (copy .env.example to .env).
+# If there is no .env, a dev-only default is used so a fresh clone still runs
+# with plain `docker compose up`. The production server always sets a real one.
 services:
   nginx:
     image: nginx:alpine
     ports:
       - "8080:80"
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - app
       - auth
+    restart: unless-stopped
 
-  app:                         # main game app (Person 3 + You)
+  app:                         # main game app (Obj 3/4)
     build: ./app
+    environment:
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
     volumes:
       - pubkey:/pub:ro         # reads the PUBLIC key only
     depends_on:
       - auth
+    restart: unless-stopped
 
-  auth:                        # separate auth server (Person 2)
+  auth:                        # separate auth server (Obj 2)
     build: ./auth
     environment:
       - POSTGRES_HOST=db
       - POSTGRES_DB=snake
-      - POSTGRES_PASSWORD=changeme
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-dev_only_password}
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
     volumes:
       - authkeys:/keys         # PRIVATE key lives here (auth only)
       - pubkey:/pub            # writes the public key for the app
     depends_on:
       - db
+    restart: unless-stopped
 
-  db:                          # database (Person 1)
+  db:                          # database (Obj 1)
     image: postgres:16
     environment:
       - POSTGRES_DB=snake
-      - POSTGRES_PASSWORD=changeme
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-dev_only_password}
     # NO ports exposed -> DB is not reachable from the internet (security!)
     volumes:
       - dbdata:/var/lib/postgresql/data
+    restart: unless-stopped
 
 volumes:
   authkeys:
