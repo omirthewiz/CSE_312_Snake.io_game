@@ -15,6 +15,19 @@ let sprint = false;
 let playerAlive = false;
 let hasMouseInput = false;
 
+// The server sends 20 states/second. We keep the last two and draw
+// in between them every animation frame, so movement looks smooth.
+const TICK_MS = 1000 / 20;
+let prevState = null;
+let currState = null;
+let currStateTime = 0;
+
+// Input is only sent when it changes, and at most ~20 times/second.
+const INPUT_INTERVAL_MS = 50;
+let lastSentDir = null;
+let lastSentSprint = null;
+let lastSentTime = 0;
+
 const deathScreen = document.getElementById("death-screen");
 const deathReason = document.getElementById("death-reason");
 const respawnBtn = document.getElementById("respawn-btn");
@@ -36,7 +49,12 @@ ws.onmessage = (event) => {
     }
 
     if (message.type === "state") {
-        draw(message);
+        prevState = currState;
+        currState = message;
+        currStateTime = performance.now();
+
+        // Drawing happens in render(); the HUD only needs new data
+        updateStatus(message);
         updateLeaderboard(message);
     }
 };
@@ -75,22 +93,33 @@ window.addEventListener("blur", () => {
     sprint = false;
 });
 
-// Send movement input every animation frame
-function sendInput() {
+// Send movement input only when it changed, at most ~20 times/second
+function sendInput(now) {
     if (ws.readyState === WebSocket.OPEN
         && playerAlive
-        && hasMouseInput) {
+        && hasMouseInput
+        && now - lastSentTime >= INPUT_INTERVAL_MS) {
 
         const dir = Math.atan2(
             mouseY - canvas.height / 2,
             mouseX - canvas.width / 2
         );
 
-        ws.send(JSON.stringify({
-            type: "input",
-            dir: dir,
-            sprint: sprint
-        }));
+        const changed = lastSentDir === null
+            || Math.abs(dir - lastSentDir) > 0.01
+            || sprint !== lastSentSprint;
+
+        if (changed) {
+            ws.send(JSON.stringify({
+                type: "input",
+                dir: dir,
+                sprint: sprint
+            }));
+
+            lastSentDir = dir;
+            lastSentSprint = sprint;
+            lastSentTime = now;
+        }
     }
 
     requestAnimationFrame(sendInput);
@@ -115,17 +144,21 @@ function circle(x, y, radius, color) {
     ctx.fill();
 }
 
-function draw(state) {
+// Death screen and zone warning (runs when a new state arrives)
+function updateStatus(state) {
     const player = state.snakes.find(
         snake => snake.id === playerId
     );
-    
+
     // Update player status
     if (player) {
         playerAlive = player.alive;
         deathScreen.hidden = player.alive;
 
         if (!player.alive) {
+            // The server resets direction on respawn, so resend ours after
+            lastSentDir = null;
+
             if (player.reason === "crash") {
                 deathReason.textContent = "You crashed into another snake!";
             } else if (player.reason === "zone") {
@@ -149,6 +182,82 @@ function draw(state) {
 
         zoneWarning.hidden = distance <= state.zone.r;
     }
+}
+
+// Blend snake positions between the previous and current server state.
+// Each tick the server adds a new head and drops the tail, so segment i
+// slides from where segment i was to where segment i is now.
+function interpolateState(now) {
+    if (!prevState) {
+        return currState;
+    }
+
+    const t = Math.min((now - currStateTime) / TICK_MS, 1);
+
+    const previous = new Map(
+        prevState.snakes.map(snake => [snake.id, snake])
+    );
+
+    const snakes = currState.snakes.map(snake => {
+        const old = previous.get(snake.id);
+
+        if (!old || !old.alive || !snake.alive
+            || old.body.length === 0 || snake.body.length === 0) {
+            return snake;
+        }
+
+        // Respawned (or jumped): don't slide across the map
+        const jump = Math.hypot(
+            snake.body[0].x - old.body[0].x,
+            snake.body[0].y - old.body[0].y
+        );
+
+        if (jump > 50) {
+            return snake;
+        }
+
+        const body = snake.body.map((segment, i) => {
+            const from = old.body[i];
+
+            if (!from) {
+                return segment;
+            }
+
+            return {
+                x: from.x + (segment.x - from.x) * t,
+                y: from.y + (segment.y - from.y) * t
+            };
+        });
+
+        return { ...snake, body: body };
+    });
+
+    return { ...currState, snakes: snakes };
+}
+
+// Draw every animation frame instead of only when a message arrives
+function render(now) {
+    if (currState) {
+        draw(interpolateState(now));
+    }
+
+    requestAnimationFrame(render);
+}
+
+requestAnimationFrame(render);
+
+// True if a point (plus a margin) is inside the camera view
+function onScreen(x, y, margin) {
+    return x > cameraX - margin
+        && x < cameraX + canvas.width + margin
+        && y > cameraY - margin
+        && y < cameraY + canvas.height + margin;
+}
+
+function draw(state) {
+    const player = state.snakes.find(
+        snake => snake.id === playerId
+    );
 
     // Follow the player's head
     if (player && player.alive && player.body.length > 0) {
@@ -208,21 +317,18 @@ function draw(state) {
         "#fb923c"
     ];
 
+    // No glow on food: shadowBlur on hundreds of dots is the most
+    // expensive thing to draw, and off-screen food is skipped
     for (const food of state.food) {
+        if (!onScreen(food.x, food.y, 10)) continue;
+
         const index = Math.abs(
             Math.floor(food.x * 7 + food.y * 13)
         ) % foodColors.length;
 
         const color = foodColors[index];
 
-        ctx.save();
-
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 10;
-
         circle(food.x, food.y, 4, color);
-
-        ctx.restore();
     }
 
     // Draw power-ups
@@ -236,6 +342,7 @@ function draw(state) {
         const style = powerupStyles[powerup.kind];
 
         if (!style) continue;
+        if (!onScreen(powerup.x, powerup.y, 30)) continue;
 
         ctx.save();
 
@@ -348,6 +455,11 @@ function drawSnake(snake) {
     const radius = snake.size;
 
     ctx.save();
+
+    // See-through while protected (spawn protection or ghost power-up)
+    if (snake.ghost) {
+        ctx.globalAlpha = 0.5;
+    }
 
     // Draw from tail to head
     for (let i = snake.body.length - 1; i >= 0; i--) {
