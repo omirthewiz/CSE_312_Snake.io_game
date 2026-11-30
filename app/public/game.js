@@ -9,6 +9,16 @@ const ws = new WebSocket(proto + location.host + "/ws");
 let playerId = null;
 let cameraX = 0;
 let cameraY = 0;
+let mouseX = canvas.width;
+let mouseY = canvas.height / 2;
+let sprint = false;
+let playerAlive = false;
+let hasMouseInput = false;
+
+const deathScreen = document.getElementById("death-screen");
+const deathReason = document.getElementById("death-reason");
+const respawnBtn = document.getElementById("respawn-btn");
+const zoneWarning = document.getElementById("zone-warning");
 
 ws.onopen = () => {
     status.textContent = "Connected";
@@ -34,22 +44,60 @@ ws.onclose = () => {
 canvas.addEventListener("mousemove", (event) => {
     const rect = canvas.getBoundingClientRect();
 
-    const mouseX = (event.clientX - rect.left)
+    mouseX = (event.clientX - rect.left)
         * canvas.width / rect.width;
 
-    const mouseY = (event.clientY - rect.top)
+    mouseY = (event.clientY - rect.top)
         * canvas.height / rect.height;
 
-    const dir = Math.atan2(
-        mouseY - canvas.height / 2,
-        mouseX - canvas.width / 2
-    );
+    hasMouseInput = true;
+});
 
-    if (ws.readyState === WebSocket.OPEN) {
+// Sprint controls
+window.addEventListener("keydown", (event) => {
+    if (event.key === "Shift") {
+        sprint = true;
+    }
+});
+
+window.addEventListener("keyup", (event) => {
+    if (event.key === "Shift") {
+        sprint = false;
+    }
+});
+
+window.addEventListener("blur", () => {
+    sprint = false;
+});
+
+// Send movement input every animation frame
+function sendInput() {
+    if (ws.readyState === WebSocket.OPEN
+        && playerAlive
+        && hasMouseInput) {
+
+        const dir = Math.atan2(
+            mouseY - canvas.height / 2,
+            mouseX - canvas.width / 2
+        );
+
         ws.send(JSON.stringify({
             type: "input",
             dir: dir,
-            sprint: false
+            sprint: sprint
+        }));
+    }
+
+    requestAnimationFrame(sendInput);
+}
+
+requestAnimationFrame(sendInput);
+
+// Respawn
+respawnBtn.addEventListener("click", () => {
+    if (ws.readyState === WebSocket.OPEN && !playerAlive) {
+        ws.send(JSON.stringify({
+            type: "respawn"
         }));
     }
 });
@@ -66,6 +114,36 @@ function draw(state) {
     const player = state.snakes.find(
         snake => snake.id === playerId
     );
+    
+    // Update player status
+    if (player) {
+        playerAlive = player.alive;
+        deathScreen.hidden = player.alive;
+
+        if (!player.alive) {
+            if (player.reason === "crash") {
+                deathReason.textContent = "You crashed into another snake!";
+            } else if (player.reason === "zone") {
+                deathReason.textContent = "You stayed outside the safe zone!";
+            } else {
+                deathReason.textContent = "Your snake died.";
+            }
+        }
+    }
+
+    // Check whether the player is outside the safe zone
+    zoneWarning.hidden = true;
+
+    if (player && player.alive && player.body.length > 0) {
+        const head = player.body[0];
+
+        const distance = Math.hypot(
+            head.x - state.zone.x,
+            head.y - state.zone.y
+        );
+
+        zoneWarning.hidden = distance <= state.zone.r;
+    }
 
     // Follow the player's head
     if (player && player.alive && player.body.length > 0) {
@@ -79,6 +157,27 @@ function draw(state) {
 
     ctx.save();
     ctx.translate(-cameraX, -cameraY);
+    // Shade the area outside the safe zone
+    ctx.fillStyle = "rgba(239, 68, 68, 0.15)";
+
+    ctx.beginPath();
+
+    ctx.rect(
+        cameraX,
+        cameraY,
+        canvas.width,
+        canvas.height
+    );
+
+    ctx.arc(
+        state.zone.x,
+        state.zone.y,
+        state.zone.r,
+        0,
+        Math.PI * 2
+    );
+
+    ctx.fill("evenodd");
 
     // Draw the shrinking zone
     ctx.strokeStyle = "#ef4444";
