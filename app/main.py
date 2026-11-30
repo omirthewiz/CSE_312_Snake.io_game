@@ -23,7 +23,11 @@ async def ws(sock: WebSocket):
             msg=await sock.receive_json()
             game.handleinput(pid, msg)
     except WebSocketDisconnect:
-        game.removeplayer(pid)
+        pass
+    except Exception:
+        pass   # malformed message (e.g. not JSON): drop this connection
+    finally:
+        game.removeplayer(pid)   # always remove, so no frozen snake is left behind
 
 @app.on_event("startup")
 async def startup():

@@ -59,13 +59,16 @@ def removeplayer(pid):
     players.pop(pid, None)
 
 def handleinput(pid, msg):
-    if pid not in players:
-        return
+    if pid not in players or not isinstance(msg, dict):
+        return   # ignore anything that isn't a JSON object
     p=players[pid]
     t=msg.get("type")
     if t=="input":
-        p["targetdir"]=msg.get("dir", 0)
-        p["sprint"]=msg.get("sprint", False)
+        d=msg.get("dir", 0)
+        # only accept a normal number: huge/NaN/text values used to freeze or crash tick()
+        if type(d) in (int, float) and math.isfinite(d):
+            p["targetdir"]=math.remainder(d, 2*math.pi)
+        p["sprint"]=msg.get("sprint") is True
     elif t=="respawn" and not p["alive"]:
         respawn(p)
 
@@ -133,7 +136,7 @@ def tick():
         while d<-math.pi: d+=2*math.pi
         if d>turn: d=turn
         elif d<-turn: d=-turn
-        p["dir"]+=d
+        p["dir"]=math.remainder(p["dir"]+d, 2*math.pi)   # keep it in -pi..pi
         sprinting=p["sprint"] and len(p["body"])>p["startlen"]
         head=p["body"][0]
         sp=speed*2 if (sprinting or p["speed"]>0) else speed
