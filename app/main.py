@@ -10,12 +10,16 @@ app = FastAPI()
 
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
+    username=auth.get_username(sock)
+    if username is None:
+        await sock.close(code=1008)
+        return
     await sock.accept()
-    # TODO (Person 2's JWT verify goes here): reject the connection if the token is bad.
-    pid = game.addplayer(sock)
+    pid=game.addplayer(sock, name=username)
+    await sock.send_json({"type":"welcome", "id":pid})
     try:
         while True:
-            msg = await sock.receive_json()
+            msg=await sock.receive_json()
             game.handleinput(pid, msg)
     except WebSocketDisconnect:
         game.removeplayer(pid)
