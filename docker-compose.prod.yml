@@ -1,0 +1,31 @@
+# Production overrides. Use on the server only:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Requires: a .env file with DOMAIN and POSTGRES_PASSWORD, and a Let's Encrypt
+# certificate in /etc/letsencrypt on the host (see README "Deploying").
+services:
+  nginx:
+    ports: !override
+      - "80:80"                # redirects to https
+      - "443:443"
+    volumes: !override
+      - ./nginx/prod.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro      # certs stay on the server, never in git
+      - /var/www/certbot:/var/www/certbot:ro      # for certificate renewal
+    environment:
+      - DOMAIN=${DOMAIN:?set DOMAIN in .env}
+
+  app:
+    environment:
+      - COOKIE_SECURE=true
+
+  auth:
+    environment:
+      - POSTGRES_HOST=db
+      - POSTGRES_DB=snake
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      - COOKIE_SECURE=true
+
+  db:
+    environment:
+      - POSTGRES_DB=snake
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

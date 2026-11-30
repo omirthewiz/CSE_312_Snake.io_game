@@ -8,3 +8,5 @@ __pycache__/
 keys/
 *.der
 .env.*
+# ...but do commit the example env file
+!.env.example
