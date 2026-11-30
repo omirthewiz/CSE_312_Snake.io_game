@@ -89,13 +89,19 @@ def handleinput(pid, msg):
         respawn(p)
 
 async def loop():
+    # each tick is scheduled at an exact time (start + n/20s), so small
+    # sleep overshoots don't add up and the rate stays at 20/s
+    nexttick=time.monotonic()
     while True:
-        start=time.monotonic()
         tick()
         await broadcast()
-        # sleep only for what's left of the 1/20s, so the rate stays at 20/s
-        elapsed=time.monotonic()-start
-        await asyncio.sleep(max(0, 1/20-elapsed))
+        nexttick+=1/20
+        delay=nexttick-time.monotonic()
+        if delay<0:
+            # fell behind (a slow tick): skip ahead instead of bursting to catch up
+            nexttick=time.monotonic()
+            delay=0
+        await asyncio.sleep(delay)
 
 def spawnfood():
     while len(food)<60:
