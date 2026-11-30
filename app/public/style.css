@@ -65,3 +65,78 @@ canvas{background:#1b1b1b;border:1px solid #333;border-radius:8px;max-width:100%
 [hidden] {
     display: none !important;
 }
+
+#leaderboard {
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    width: 190px;
+    padding: 14px;
+    background: rgba(15, 15, 15, 0.85);
+    border: 1px solid #444;
+    border-radius: 10px;
+    color: white;
+    text-align: left;
+    pointer-events: none;
+}
+
+#leaderboard h3 {
+    margin: 0 0 12px;
+    font-size: 16px;
+}
+
+.leaderboard-header,
+.leaderboard-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    padding: 6px 0;
+}
+
+.leaderboard-header {
+    color: #999;
+    border-bottom: 1px solid #444;
+}
+
+.leaderboard-row {
+    border-bottom: 1px solid #292929;
+}
+
+.leaderboard-row span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.leaderboard-row.current-player {
+    color: #4ade80;
+    font-weight: bold;
+}
+
+#player-stats {
+    position: absolute;
+    bottom: 15px;
+    left: 15px;
+    background: rgba(15, 15, 15, 0.85);
+    border: 1px solid #444;
+    border-radius: 10px;
+    padding: 12px 16px;
+    color: #ccc;
+    font-size: 13px;
+    text-align: left;
+    line-height: 1.8;
+    pointer-events: none;
+}
+
+#player-stats strong {
+    color: white;
+}
+
+#death-screen {
+    z-index: 10;
+}
+
+#zone-warning {
+    z-index: 5;
+}

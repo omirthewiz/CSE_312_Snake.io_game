@@ -19,6 +19,10 @@ const deathScreen = document.getElementById("death-screen");
 const deathReason = document.getElementById("death-reason");
 const respawnBtn = document.getElementById("respawn-btn");
 const zoneWarning = document.getElementById("zone-warning");
+const leaderboardList = document.getElementById("leaderboard-list");
+const playerScore = document.getElementById("player-score");
+const playerCount = document.getElementById("player-count");
+const zoneRadius = document.getElementById("zone-radius");
 
 ws.onopen = () => {
     status.textContent = "Connected";
@@ -33,6 +37,7 @@ ws.onmessage = (event) => {
 
     if (message.type === "state") {
         draw(message);
+        updateLeaderboard(message);
     }
 };
 
@@ -242,4 +247,41 @@ function draw(state) {
     }
 
     ctx.restore();
+}
+function updateLeaderboard(state) {
+    const alivePlayers = state.snakes
+        .filter(snake => snake.alive)
+        .sort((a, b) => b.body.length - a.body.length);
+
+    leaderboardList.replaceChildren();
+
+    alivePlayers.slice(0, 10).forEach((snake, index) => {
+        const row = document.createElement("div");
+        row.className = "leaderboard-row";
+
+        if (snake.id === playerId) {
+            row.classList.add("current-player");
+        }
+
+        const name = document.createElement("span");
+        name.textContent = `${index + 1}. ${snake.name}`;
+
+        if (snake.id === playerId) {
+            name.textContent += " (You)";
+        }
+
+        const score = document.createElement("span");
+        score.textContent = snake.body.length;
+
+        row.append(name, score);
+        leaderboardList.appendChild(row);
+    });
+
+    const player = state.snakes.find(
+        snake => snake.id === playerId
+    );
+
+    playerScore.textContent = player ? player.body.length : 0;
+    playerCount.textContent = alivePlayers.length;
+    zoneRadius.textContent = Math.round(state.zone.r);
 }

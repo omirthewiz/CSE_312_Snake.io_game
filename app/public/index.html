@@ -11,6 +11,23 @@
   <p id="status">connecting...</p>
   <div id="game-container">
       <canvas id="game" width="800" height="600"></canvas>
+      
+      <div id="leaderboard">
+          <h3>Leaderboard</h3>
+
+          <div class="leaderboard-header">
+              <span>Player</span>
+              <span>Length</span>
+          </div>
+
+          <div id="leaderboard-list"></div>
+      </div>
+
+      <div id="player-stats">
+          <div>Score: <strong id="player-score">0</strong></div>
+          <div>Players: <strong id="player-count">0</strong></div>
+          <div>Zone: <strong id="zone-radius">0</strong></div>
+      </div>
 
       <div id="zone-warning" hidden>
           ⚠ Return to the safe zone!
