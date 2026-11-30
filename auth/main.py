@@ -204,31 +204,73 @@ def render_form(request, kind, error="", username="", status=200):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{html.escape(f["title"])} - snake.io</title>
   <style>
-    body {{ font-family: sans-serif; max-width: 320px; margin: 60px auto; padding: 0 16px; }}
-    label {{ display: block; margin-top: 12px; }}
-    input {{ width: 100%; padding: 6px; box-sizing: border-box; }}
-    button {{ margin-top: 16px; padding: 8px 16px; }}
-    .error {{ color: #b00020; }}
-    small {{ color: #666; }}
+    /* Neon theme matching the game. Inline only: the CSP blocks external files. */
+    * {{ box-sizing: border-box; }}
+    body {{ margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+           padding: 24px 16px; color: #e2e8f0; font-family: "Trebuchet MS", system-ui, sans-serif;
+           background: radial-gradient(ellipse at top, #17263b, #080e19 75%) fixed;
+           background-color: #080e19; }}
+    body::before {{ content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .35;
+           background-image: linear-gradient(#1c2b3e 1px, transparent 1px),
+                             linear-gradient(90deg, #1c2b3e 1px, transparent 1px);
+           background-size: 50px 50px; }}
+    .card {{ position: relative; width: 100%; max-width: 380px; padding: 32px 30px 26px;
+            background: rgba(14, 26, 43, .94); border: 1px solid #30445b; border-radius: 18px;
+            box-shadow: 0 0 60px rgba(85, 255, 193, .08), 0 20px 50px rgba(0, 0, 0, .45); }}
+    .brand {{ display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 18px; }}
+    .wordmark {{ margin: 0; color: #55ffc1; font-size: 26px; letter-spacing: 6px; text-transform: uppercase;
+                text-shadow: 0 0 22px rgba(85, 255, 193, .45); }}
+    h1 {{ margin: 0 0 18px; text-align: center; font-size: 18px; font-weight: normal; color: #cbd5e1; }}
+    label {{ display: block; margin-top: 14px; font-size: 13px; letter-spacing: 1px;
+            text-transform: uppercase; color: #94a3b8; }}
+    input {{ display: block; width: 100%; margin-top: 6px; padding: 11px 13px; font: inherit; font-size: 15px;
+            color: #f1f5f9; background: #0a1422; border: 1px solid #30445b; border-radius: 10px;
+            outline: none; transition: border-color .15s, box-shadow .15s; }}
+    input:focus {{ border-color: #55ffc1; box-shadow: 0 0 0 3px rgba(85, 255, 193, .18); }}
+    small {{ display: block; margin-top: 6px; font-size: 12px; color: #64748b; }}
+    button {{ width: 100%; margin-top: 22px; padding: 12px; font: inherit; font-size: 16px; font-weight: bold;
+             letter-spacing: 1px; color: #08121a; background: #55ffc1; border: none; border-radius: 10px;
+             cursor: pointer; box-shadow: 0 0 22px rgba(85, 255, 193, .3); }}
+    button:hover {{ background: #a7f3d0; }}
+    .error {{ margin: 0 0 6px; padding: 10px 12px; border-radius: 10px; font-size: 14px; color: #fecaca;
+             background: rgba(127, 29, 29, .35); border: 1px solid #7f1d1d; }}
+    .links {{ margin: 20px 0 0; text-align: center; font-size: 14px; color: #64748b; }}
+    a {{ color: #55ffc1; text-decoration: none; }}
+    a:hover {{ text-decoration: underline; }}
   </style>
 </head>
 <body>
-  <h1>{html.escape(f["title"])}</h1>
-  {error_html}
-  <form method="post" action="/{kind}">
-    <input type="hidden" name="csrf_token" value="{html.escape(token)}">
-    <label>Username
-      <input name="username" value="{html.escape(username)}" required
-             minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" autocomplete="username">
-    </label>
-    <small>3-20 letters, digits, or underscores</small>
-    <label>Password
-      <input name="password" type="password" required autocomplete="{f["autocomplete"]}">
-    </label>
-    <small>{html.escape(f["pw_hint"])}</small>
-    <button type="submit">{html.escape(f["button"])}</button>
-  </form>
-  <p><a href="{f["other"][0]}">{html.escape(f["other"][1])}</a> &middot; <a href="/">Home</a></p>
+  <main class="card">
+    <div class="brand">
+      <svg width="120" height="44" viewBox="0 0 120 44" aria-hidden="true">
+        <path d="M8 30 C 24 6, 40 6, 52 22 S 80 40, 96 18" fill="none" stroke="#1eae83"
+              stroke-width="12" stroke-linecap="round"/>
+        <path d="M8 30 C 24 6, 40 6, 52 22 S 80 40, 96 18" fill="none" stroke="#55ffc1"
+              stroke-width="7" stroke-linecap="round"/>
+        <circle cx="99" cy="16" r="9" fill="#55ffc1"/>
+        <circle cx="102" cy="13" r="2.6" fill="#fff"/><circle cx="103" cy="13" r="1.3" fill="#08121a"/>
+        <circle cx="12" cy="10" r="3" fill="#fbbf24"/><circle cx="66" cy="8" r="3" fill="#fb7185"/>
+        <circle cx="112" cy="36" r="3" fill="#38bdf8"/>
+      </svg>
+      <p class="wordmark">snake.io</p>
+    </div>
+    <h1>{html.escape(f["title"])}</h1>
+    {error_html}
+    <form method="post" action="/{kind}">
+      <input type="hidden" name="csrf_token" value="{html.escape(token)}">
+      <label>Username
+        <input name="username" value="{html.escape(username)}" required
+               minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" autocomplete="username">
+      </label>
+      <small>3-20 letters, digits, or underscores</small>
+      <label>Password
+        <input name="password" type="password" required autocomplete="{f["autocomplete"]}">
+      </label>
+      <small>{html.escape(f["pw_hint"])}</small>
+      <button type="submit">{html.escape(f["button"])}</button>
+    </form>
+    <p class="links"><a href="{f["other"][0]}">{html.escape(f["other"][1])}</a> &middot; <a href="/">Home</a></p>
+  </main>
 </body>
 </html>"""
     resp = HTMLResponse(body, status_code=status, headers=SECURITY_HEADERS)
