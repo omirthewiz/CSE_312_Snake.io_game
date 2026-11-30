@@ -18,12 +18,41 @@ Then open http://localhost:8080/. No extra setup is needed. nginx runs inside do
 
 | Container | Role |
 |-----------|------|
-| `nginx` | Reverse proxy. Sends `/register`, `/login`, `/logout` to `auth`, upgrades `/ws` to a WebSocket on `app`, and sends everything else to `app`. |
+| `nginx` | Reverse proxy. Sends `/register`, `/login`, `/logout` to `auth`, upgrades `/ws` to a WebSocket on `app`, and sends everything else to `app`. Looks up the containers through Docker's DNS at request time, so rebuilt containers never cause 502s. Adds `X-Content-Type-Options: nosniff` to every response and hides its version. |
 | `auth` | Auth server (FastAPI). Registers users (bcrypt), logs them in, and issues RS256-signed JWTs in an HttpOnly cookie. Only this container can read the private key. |
 | `app` | Game server (FastAPI + WebSockets). Verifies JWTs using only the public key, with no database lookup or call to `auth`. |
 | `db` | Postgres 16. No ports are published, so it is only reachable from the other containers. |
 
 Named volumes keep data across `docker compose down && up`: `dbdata` (users), `authkeys` (private key, mounted only by `auth`), and `pubkey` (public key, mounted read-only by `app`).
+
+## Gameplay
+
+| Control | Action |
+|---|---|
+| Mouse | Steer |
+| Hold Shift | Sprint (costs length) |
+| Esc / ⚙ | Settings: show/hide kill feed, leaderboard and names, glow effects, fullscreen, log out, and a how-to-play list |
+
+- **The storm:** the safe zone shrinks over a ~7-minute round, then resets to full size. It starts at radius 2700 and ends at 900 with one player, and grows by 150 (end circle by 50) for each extra human player, up to 4500 / 1800, smoothly even mid-round. Leaving the zone costs 30% of your length, then 12% every second you stay outside.
+- **Storm loot:** rare gold pickups that spawn just outside the zone (risk vs. reward). 💎 gives +50 length, loot perks last longer and each gives +10 length, and ☂️ Storm Suit (loot only) blocks zone damage for 5 s.
+- **Kills and bounty:** if a snake crashes into your body, you get the kill (kill feed, ⚔ count on the leaderboard and a hitmarker). The longest snake wears a 👑; eliminating it gives +20 length and double food.
+- **Spawning:** you spawn at the spot farthest from other snakes with 2 s of protection.
+
+| Perk | Effect (normal / storm loot) |
+|---|---|
+| ⚡ Speed | Move twice as fast (10 s / 25 s) |
+| 👻 Ghost | Pass through other snakes (4 s / 8 s). Others see you very faint; you see yourself flickering |
+| 🧲 Magnet | Pull nearby food toward you (10 s / 25 s) |
+| 🍔 Frenzy | Food is worth double (10 s / 20 s) |
+| 🔭 Scout | Zoom out to see more of the map (15 s / 25 s) |
+| 📡 Radar | Arrows at the screen edge point to off-screen players and loot (15 s / 25 s) |
+
+## Networking & performance
+
+- **20 updates per second** at an exact rate (each tick is scheduled at a fixed time).
+- **Each player only receives what is near them:** the parts of snakes and the food inside their view, plus every snake's name, length and head for the leaderboard and radar. Long bodies are checked in 16-segment chunks, positions are sent as compact number lists, and thick snakes send every 2nd/3rd segment. With 1300-1800-long snakes this cut updates from ~100 KB to ~11 KB.
+- **Smooth over Wi-Fi:** the browser keeps recent updates and draws slightly in the past (adaptive: ~50 ms on a clean connection, more when updates arrive late), so late packets don't make the screen stall and jump.
+- **Robustness:** player input is validated (bad messages can't freeze the server), the drawing loop can't be stopped by an error, and the page reconnects by itself if updates stop (e.g. after a redeploy).
 
 ## Deploying (production with HTTPS)
 
@@ -56,9 +85,13 @@ sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --bui
 
 To update the live site: `git pull`, then rerun step 4.
 
-Certificate renewal (certificates last 90 days) uses the webroot that nginx already serves:
-`sudo certbot certonly --webroot -w /var/www/certbot -d your-domain`, then
-`sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml exec nginx nginx -s reload`.
+Certificate renewal (certificates last 90 days) is automatic: Certbot's timer renews through the webroot that nginx already serves, then reloads nginx. This was set up once with:
+
+```bash
+sudo certbot reconfigure --cert-name your-domain --webroot -w /var/www/certbot \
+  --deploy-hook "docker compose -f /path/to/repo/docker-compose.yml -f /path/to/repo/docker-compose.prod.yml exec -T nginx nginx -s reload"
+sudo certbot renew --dry-run   # check that renewal works
+```
 
 
 ## Objective 4 — Game Client and AI Bots
@@ -72,7 +105,7 @@ The server broadcasts the game state 20 times per second, and the client renders
 Implemented features:
 
 - Real-time rendering of snake bodies, food, power-ups, and the shrinking safe zone.
-- A player-following camera that allows navigation throughout the 2000 × 2000 game world.
+- A player-following camera that allows navigation throughout the 4800 × 4800 game world.
 - Mouse-based movement and Shift-based sprinting.
 - A live leaderboard ranking active players by snake body length.
 - Player statistics displaying score, active player count, and safe zone radius.
@@ -90,11 +123,7 @@ Implemented features:
 
 ### Power-ups
 
-| Power-up | Effect |
-|---|---|
-| Speed | Temporarily doubles movement speed |
-| Ghost | Temporarily allows passage through other snakes |
-| Magnet | Attracts nearby food |
+See the perk table in the [Gameplay](#gameplay) section above (speed, ghost, magnet, frenzy, scout, radar and storm loot).
 
 ### AI Bots
 
