@@ -3,6 +3,110 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const status = document.getElementById("status");
 
+// Full-screen canvas. Everyone sees the same amount of the world vertically
+// (VIEW_HEIGHT world units), so a bigger monitor isn't an advantage.
+const VIEW_HEIGHT = 900;
+let scale = 1;
+let viewW = 800;
+let viewH = 600;
+
+function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+
+    scale = canvas.height / VIEW_HEIGHT;
+    viewW = canvas.width / scale;
+    viewH = canvas.height / scale;
+}
+
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+// ----- Settings (Esc) -----
+const settingsMenu = document.getElementById("settings");
+const loginPrompt = document.getElementById("login-prompt");
+const logoutForm = document.querySelector("#auth-bar form");
+const loggedIn = logoutForm !== null;
+
+const settings = { feed: true, leaderboard: true, names: true, glow: true };
+
+try {
+    Object.assign(settings, JSON.parse(localStorage.getItem("snakeSettings") || "{}"));
+} catch (e) {
+    // storage blocked or corrupted: keep the defaults
+}
+
+function saveSettings() {
+    try {
+        localStorage.setItem("snakeSettings", JSON.stringify(settings));
+    } catch (e) {
+        // ignore (private mode etc.)
+    }
+}
+
+function applySettings() {
+    document.getElementById("kill-feed").hidden = !settings.feed;
+    document.getElementById("leaderboard").hidden = !settings.leaderboard;
+}
+
+for (const key of Object.keys(settings)) {
+    const box = document.getElementById("opt-" + key);
+
+    box.checked = settings[key];
+
+    box.addEventListener("change", () => {
+        settings[key] = box.checked;
+        saveSettings();
+        applySettings();
+    });
+}
+
+applySettings();
+
+function settingsOpen() {
+    return !settingsMenu.hidden;
+}
+
+function toggleSettings(open) {
+    settingsMenu.hidden = !open;
+}
+
+document.getElementById("settings-btn").addEventListener("click", () => toggleSettings(true));
+document.getElementById("resume-btn").addEventListener("click", () => toggleSettings(false));
+
+window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && loggedIn) {
+        toggleSettings(!settingsOpen());
+    }
+});
+
+// Click outside the panel closes the menu
+settingsMenu.addEventListener("click", (event) => {
+    if (event.target === settingsMenu) {
+        toggleSettings(false);
+    }
+});
+
+document.getElementById("fullscreen-btn").addEventListener("click", () => {
+    if (document.fullscreenElement) {
+        document.exitFullscreen();
+    } else {
+        document.documentElement.requestFullscreen().catch(() => {});
+    }
+});
+
+// Log out uses the server's logout form (it carries the CSRF token)
+const logoutBtn = document.getElementById("logout-btn");
+
+if (loggedIn) {
+    logoutBtn.addEventListener("click", () => logoutForm.submit());
+} else {
+    logoutBtn.hidden = true;
+    loginPrompt.hidden = false;   // not logged in: show how to join
+}
+
 const proto = location.protocol === "https:" ? "wss://" : "ws://";
 const ws = new WebSocket(proto + location.host + "/ws");
 
@@ -64,6 +168,11 @@ ws.onmessage = (event) => {
 
 ws.onclose = () => {
     status.textContent = "Disconnected";
+
+    // The server refuses the game connection without a valid login
+    if (!loggedIn || playerId === null) {
+        loginPrompt.hidden = false;
+    }
 };
 
 // Steer toward the mouse
@@ -101,6 +210,7 @@ function sendInput(now) {
     if (ws.readyState === WebSocket.OPEN
         && playerAlive
         && hasMouseInput
+        && !settingsOpen()
         && now - lastSentTime >= INPUT_INTERVAL_MS) {
 
         const dir = Math.atan2(
@@ -254,9 +364,9 @@ requestAnimationFrame(render);
 // True if a point (plus a margin) is inside the camera view
 function onScreen(x, y, margin) {
     return x > cameraX - margin
-        && x < cameraX + canvas.width + margin
+        && x < cameraX + viewW + margin
         && y > cameraY - margin
-        && y < cameraY + canvas.height + margin;
+        && y < cameraY + viewH + margin;
 }
 
 function draw(state) {
@@ -268,13 +378,16 @@ function draw(state) {
     if (player && player.alive && player.body.length > 0) {
         const head = player.body[0];
 
-        cameraX = head.x - canvas.width / 2;
-        cameraY = head.y - canvas.height / 2;
+        cameraX = head.x - viewW / 2;
+        cameraY = head.y - viewH / 2;
     }
 
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     ctx.save();
+    // Zoom so VIEW_HEIGHT world units fill the screen, then follow the camera
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.translate(-cameraX, -cameraY);
     drawGrid();
     // Shade the area outside the safe zone
@@ -285,8 +398,8 @@ function draw(state) {
     ctx.rect(
         cameraX,
         cameraY,
-        canvas.width,
-        canvas.height
+        viewW,
+        viewH
     );
 
     ctx.arc(
@@ -352,7 +465,7 @@ function draw(state) {
         ctx.save();
 
         ctx.shadowColor = style.color;
-        ctx.shadowBlur = 15;
+        ctx.shadowBlur = settings.glow ? 15 : 0;
 
         circle(powerup.x, powerup.y, 12, "#142235");
 
@@ -388,7 +501,7 @@ function draw(state) {
         ctx.save();
 
         ctx.shadowColor = "#facc15";
-        ctx.shadowBlur = 12 + pulse * 14;
+        ctx.shadowBlur = settings.glow ? 12 + pulse * 14 : 0;
 
         circle(item.x, item.y, 16, "#2a1f05");
 
@@ -515,14 +628,14 @@ function drawGrid() {
     const startX = Math.floor(cameraX / spacing) * spacing;
     const startY = Math.floor(cameraY / spacing) * spacing;
 
-    for (let x = startX; x <= cameraX + canvas.width; x += spacing) {
+    for (let x = startX; x <= cameraX + viewW; x += spacing) {
         ctx.moveTo(x, cameraY);
-        ctx.lineTo(x, cameraY + canvas.height);
+        ctx.lineTo(x, cameraY + viewH);
     }
 
-    for (let y = startY; y <= cameraY + canvas.height; y += spacing) {
+    for (let y = startY; y <= cameraY + viewH; y += spacing) {
         ctx.moveTo(cameraX, y);
-        ctx.lineTo(cameraX + canvas.width, y);
+        ctx.lineTo(cameraX + viewW, y);
     }
 
     ctx.stroke();
@@ -566,7 +679,7 @@ function drawSnake(snake, isLeader) {
 
     // Glowing head
     ctx.shadowColor = colors[0];
-    ctx.shadowBlur = 12;
+    ctx.shadowBlur = settings.glow ? 12 : 0;
 
     circle(head.x, head.y, radius, colors[0]);
 
@@ -606,11 +719,13 @@ function drawSnake(snake, isLeader) {
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
 
-    ctx.fillText(
-        snake.name,
-        head.x,
-        head.y - radius - 12
-    );
+    if (settings.names) {
+        ctx.fillText(
+            snake.name,
+            head.x,
+            head.y - radius - 12
+        );
+    }
 
     // Bounty crown on the leader
     if (isLeader) {

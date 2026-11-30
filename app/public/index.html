@@ -7,11 +7,16 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <h1>snake.io</h1>
-  <p id="status">connecting...</p>
   <div id="game-container">
       <canvas id="game" width="800" height="600"></canvas>
-      
+
+      <div id="brand">
+          <h1>snake.io</h1>
+          <p id="status">connecting...</p>
+      </div>
+
+      <button id="settings-btn" type="button" title="Settings (Esc)" aria-label="Settings">⚙</button>
+
       <div id="leaderboard">
           <h3>Leaderboard</h3>
 
@@ -35,14 +40,57 @@
           ⚠ Outside the safe zone: losing 10% length every second!
       </div>
 
+      <p id="controls">Mouse to steer · Hold Shift to sprint · Esc for settings</p>
+
       <div id="death-screen" hidden>
           <h2>Game Over</h2>
           <p id="death-reason"></p>
           <button id="respawn-btn">Play Again</button>
       </div>
+
+      <div id="login-prompt" class="overlay" hidden>
+          <div class="panel">
+              <h2>Join the game</h2>
+              <p>Log in or create an account to play.</p>
+              <div class="panel-actions">
+                  <a class="btn" href="/login">Log in</a>
+                  <a class="btn secondary" href="/register">Create account</a>
+              </div>
+          </div>
+      </div>
+
+      <div id="settings" class="overlay" hidden>
+          <div class="panel">
+              <h2>Settings</h2>
+              <p class="note">The game keeps running while this menu is open.</p>
+
+              <label class="toggle"><input type="checkbox" id="opt-feed" checked> Show kill feed</label>
+              <label class="toggle"><input type="checkbox" id="opt-leaderboard" checked> Show leaderboard</label>
+              <label class="toggle"><input type="checkbox" id="opt-names" checked> Show player names</label>
+              <label class="toggle"><input type="checkbox" id="opt-glow" checked> Glow effects <small>(turn off if the game feels slow)</small></label>
+
+              <h3>How to play</h3>
+              <ul class="legend">
+                  <li><b>Mouse</b> steers · hold <b>Shift</b> to sprint (costs length) · <b>Esc</b> opens this menu</li>
+                  <li>⚡ <b>Speed</b>: move twice as fast for 10s</li>
+                  <li>👻 <b>Ghost</b>: pass through other snakes for 10s (you turn see-through). Others can still crash into you.</li>
+                  <li>🧲 <b>Magnet</b>: pulls nearby food toward you for 10s</li>
+                  <li><b>Red zone</b>: leaving the safe circle costs 25% of your length, then 10% every second you stay out</li>
+                  <li>💎 <b>Storm loot</b>: gold items just outside the zone. 💎 = +20 length, loot power-ups last 20s. Grab it and get back in fast!</li>
+                  <li>👑 <b>Bounty</b>: the longest snake wears the crown. Make it crash into you for +20 length and extra food.</li>
+                  <li>⚔ <b>Kills</b>: you get a kill when another snake crashes into your body</li>
+                  <li>After (re)spawning you are protected for 2 seconds</li>
+              </ul>
+
+              <div class="panel-actions">
+                  <button id="resume-btn" class="btn" type="button">Resume</button>
+                  <button id="fullscreen-btn" class="btn secondary" type="button">Fullscreen</button>
+                  <button id="logout-btn" class="btn danger" type="button">Log out</button>
+              </div>
+          </div>
+      </div>
   </div>
 
-  <p id="controls">Move your mouse to steer | Hold Shift to sprint</p>
   <script src="/game.js"></script>
 </body>
 </html>
