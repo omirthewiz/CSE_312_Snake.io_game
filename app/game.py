@@ -1,33 +1,58 @@
 # ===== GAME SERVER - OWNER: Person 3 =====
-import asyncio, json, math, random
+import asyncio, json, math, random, time
 
 W=2000
 H=2000
 players = {}
 nextid = 1
 food = []
+maxfood=300        # dead snakes drop food; cap it so the list can't grow forever
 powerups = []
-zone = {"x":W/2, "y":H/2, "r":1000}
+zonestart=1000
+zone = {"x":W/2, "y":H/2, "r":zonestart}
 zonemin=200
 frame=0
 speed=4
 turn=.15
+spawnprotect=40    # ticks of ghost after (re)spawning = 2s at 20/s
 
 def shrinkzone():
     if zone["r"]>zonemin:
         zone["r"]-=0.1
+    else:
+        zone["r"]=zonestart   # new round: back to full size so snakes spread out again
+
+def spawnpoint():
+    # try 15 random spots in the zone, keep the one farthest from every living snake
+    best=None
+    bestd=-1
+    for _ in range(15):
+        a=random.random()*math.pi*2
+        rr=random.random()*zone["r"]*0.6
+        x=zone["x"]+math.cos(a)*rr
+        y=zone["y"]+math.sin(a)*rr
+        d=float("inf")
+        for q in players.values():
+            if not q["alive"]:
+                continue
+            for seg in q["body"][::3]:
+                dx=seg["x"]-x
+                dy=seg["y"]-y
+                if dx*dx+dy*dy<d:
+                    d=dx*dx+dy*dy
+        if d>bestd:
+            best=(x,y)
+            bestd=d
+    return best
 
 def addplayer(sock, name=None):
     global nextid
     pid=nextid
     nextid+=1
-    a=random.random()*math.pi*2
-    rr=random.random()*zone["r"]*0.6
-    x=zone["x"]+math.cos(a)*rr
-    y=zone["y"]+math.sin(a)*rr
+    x,y=spawnpoint()
     players[pid]={"sock":sock, "name":name or f"p{pid}", "dir":0,
                   "body":[{"x":x,"y":y}], "grow":5, "alive":True,
-                  "speed":0, "ghost":0, "magnet":0, "size":5, "targetdir":0, "sprint":False, "startlen":6}
+                  "speed":0, "ghost":spawnprotect, "magnet":0, "size":5, "targetdir":0, "sprint":False, "startlen":6}
     return pid
 
 def removeplayer(pid):
@@ -46,9 +71,12 @@ def handleinput(pid, msg):
 
 async def loop():
     while True:
+        start=time.monotonic()
         tick()
         await broadcast()
-        await asyncio.sleep(1/20)
+        # sleep only for what's left of the 1/20s, so the rate stays at 20/s
+        elapsed=time.monotonic()-start
+        await asyncio.sleep(max(0, 1/20-elapsed))
 
 def spawnfood():
     while len(food)<60:
@@ -68,18 +96,19 @@ def killsnake(p, reason):
     p["deathreason"]=reason
     for seg in p["body"][::3]:
         food.append({"x":seg["x"], "y":seg["y"]})
+    if len(food)>maxfood:
+        del food[:len(food)-maxfood]   # drop the oldest food first
     p["body"]=[]
 
 def respawn(p):
-    a=random.random()*math.pi*2
-    rr=random.random()*zone["r"]*0.6
-    p["body"]=[{"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr}]
+    x,y=spawnpoint()
+    p["body"]=[{"x":x, "y":y}]
     p["dir"]=0
     p["targetdir"]=0
     p["grow"]=5
     p["size"]=5
     p["speed"]=0
-    p["ghost"]=0
+    p["ghost"]=spawnprotect
     p["magnet"]=0
     p["alive"]=True
 
@@ -165,9 +194,16 @@ def tick():
             if not p["alive"]:
                 break
 
+def pt(o):
+    # whole-number x/y for the broadcast only (the game itself keeps full precision)
+    return {"x":round(o["x"]), "y":round(o["y"])}
+
 async def broadcast():
-    state = json.dumps({"type":"state", "snakes":snapshot(), "food":food,
-                        "powerups":powerups, "zone":zone, "world":{"w":W,"h":H}})
+    state = json.dumps({"type":"state", "snakes":snapshot(),
+                        "food":[pt(f) for f in food],
+                        "powerups":[{**pt(u), "kind":u["kind"]} for u in powerups],
+                        "zone":{**pt(zone), "r":round(zone["r"],1)},
+                        "world":{"w":W,"h":H}}, separators=(",",":"))
     for p in list(players.values()):
         try:
             await p["sock"].send_text(state)
@@ -175,5 +211,6 @@ async def broadcast():
             pass
 
 def snapshot():
-    return [{"id":pid, "name":p["name"], "body":p["body"], "size":p["size"],
-             "alive":p["alive"], "reason":p.get("deathreason","")} for pid,p in players.items()]
+    return [{"id":pid, "name":p["name"], "body":[pt(s) for s in p["body"]], "size":p["size"],
+             "alive":p["alive"], "ghost":p["ghost"]>0,
+             "reason":p.get("deathreason","")} for pid,p in players.items()]
