@@ -21,7 +21,9 @@ import math
 import game
 
 BOT_COUNT = 5
-BOT_UPDATE_INTERVAL = 0.05
+# Bots re-plan ~7 times/second. Planning every tick (0.05) blocked the game
+# loop once snakes got long, which lagged the game for every player.
+BOT_UPDATE_INTERVAL = 0.15
 LOOKAHEAD_STEPS = 12
 ZONE_MARGIN = 45
 
@@ -94,7 +96,9 @@ def nearby_obstacles(bot_id, head):
         if pid == bot_id or not other["alive"]:
             continue
 
-        for segment in other["body"]:
+        # Every 3rd segment is enough: segments are only 4-8px apart, while
+        # the safety distance is 20px+, so the gaps are still covered.
+        for segment in other["body"][::3]:
             if distance(head, segment) < 200:
                 obstacles.append(
                     (segment, other["size"])
