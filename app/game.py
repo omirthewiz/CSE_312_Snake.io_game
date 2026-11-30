@@ -47,7 +47,7 @@ turn=.30          # max turn per tick (radians): a U-turn takes ~0.5s
 spawnprotect=40    # ticks of ghost after (re)spawning = 2s at 20/s
 zonehit=.30        # crossing out of the zone costs 30% of your length...
 zonedrain=.12      # ...then 12% more every second you stay outside
-zonehitcd=60       # the 25% hit can happen at most once every 3s (no repeat hits on the edge)
+zonehitcd=60       # the 30% hit can happen at most once every 3s (no repeat hits on the edge)
 
 def humans():
     return sum(1 for p in players.values() if not p.get("bot"))
@@ -313,7 +313,7 @@ def tick():
         elif dx*dx+dy*dy>zone["r"]*zone["r"]:
             body=p["body"]
             if not p["outside"]:
-                # just crossed out: lose 25% (never below starting size)
+                # just crossed out: lose 35% (never below starting size)
                 p["outside"]=True
                 p["outsideticks"]=0
                 if p["zonecd"]==0:
@@ -322,7 +322,7 @@ def tick():
                     p["zonecd"]=zonehitcd
             p["outsideticks"]+=1
             if p["outsideticks"]%20==0:
-                # every second outside: lose 10% (at least 1); shrinking below starting size kills
+                # every second outside: lose 12% (at least 1); shrinking below starting size kills
                 loss=max(1, int(len(body)*zonedrain))
                 if len(body)-loss<p["startlen"]:
                     killsnake(p, "zone")

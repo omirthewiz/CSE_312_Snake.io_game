@@ -1,19 +1,51 @@
-# The contracts (lock these so everyone can build in parallel)
+# The contracts
 
-## WebSocket messages
-Client -> Server:
-    {"type":"input", "dir": 1.57}      # dir = angle in radians toward the mouse
+The server (app/game.py) and client (app/public/game.js) talk over the /ws
+WebSocket. You must be logged in first - the server rejects a connection
+without a valid JWT cookie (close code 1008).
 
-Server -> Client (every tick, ~20/sec):
+## On connect
+Server -> Client, once:
+    {"type":"welcome", "id": <your snake id>}
+
+## Client -> Server
+    {"type":"input",  "dir": <radians>, "sprint": <bool>}  # heading toward the mouse; sprint while shift held
+    {"type":"respawn"}                                      # send while dead to come back
+    {"type":"view",   "aspect": <width/height>}            # so the server only sends what you can see
+
+## Server -> Client (every tick, ~20/sec)
     {
       "type":"state",
-      "snakes":   [ {"id":1,"name":"omir","x":120,"y":80,"body":[]} ],
-      "food":     [ {"x":300,"y":220} ],
-      "powerups": [ {"x":500,"y":100,"kind":"speed"} ],
-      "zone":     {"x":400,"y":300,"r":400}
+      "t": <tick number>,                 # lets the client line updates up on the server's clock
+      "snakes": [ ... ],                  # see below
+      "food": [x,y, x,y, ...],            # flat pairs, only food near your view
+      "powerups": [ {"x":..,"y":..,"kind":"speed"} ],   # near your view
+      "loot": [ {"x":..,"y":..,"kind":"feast"} ],       # rare storm loot (always sent, for radar)
+      "zone": {"x":..,"y":..,"r":..},     # safe circle; shrinks over the round
+      "leader": <snake id>,               # longest snake (wears the crown)
+      "feed": [ {"id":..,"kind":"crash","victim":"a","killer":"b"} ],  # kill feed
+      "events": [ ... ],                  # one-off effects this tick (pickups, round reset)
+      "world": {"w":4800, "h":4800}
     }
 
+### snakes
+Each snake:
+    {
+      "id":1, "name":"omir", "alive":true, "len":42, "size":8.0,
+      "ghost":false, "kills":3,
+      "head":[x,y],                       # present while alive
+      "r":[ [startIndex, [x,y, x,y, ...]], ... ],  # body segments in view, in stretches
+      "s":2                               # sent segments are this many apart (thick snakes skip some)
+    }
+Only YOUR snake also gets:
+    "perks": {"speed":120, "magnet":40},  # ticks left on each of your perks
+    "reason": "crash",                    # how you died
+    "killer": "someone"                   # who killed you (if any)
+
+## Power-ups
+speed, ghost, magnet, frenzy, scout, radar (on the map) + storm loot (feast,
+stormsuit, and stronger versions) that only spawns just outside the zone.
+
 ## JWT (from the auth server)
-Signed with RS256. Claims:
-    { "username": "omir", "exp": <unix time> }
-The app verifies it with the PUBLIC key only (no DB, no call to auth).
+Signed with RS256. Claims: {"sub":"omir", "username":"omir", "iat":.., "exp":..}
+The app verifies it with the PUBLIC key only - no database, no call to auth.
