@@ -167,6 +167,7 @@ ws.onmessage = (event) => {
     }
 
     if (message.type === "state") {
+        lastStateTime = performance.now();
         prevState = currState;
         currState = message;
         currStateTime = performance.now();
@@ -181,14 +182,29 @@ ws.onmessage = (event) => {
         for (const event of message.events || []) {
             if (event.type === "pickup") {
                 spawnPickupEffect(event);
-            } else if (event.type === "freeze") {
-                spawnFreezeEffect(event);
-            } else if (event.type === "shield") {
-                spawnShieldEffect(event);
             }
         }
     }
 };
+
+// If game updates stop (server restarted, network dropped), reload to reconnect
+// instead of sitting on a frozen screen
+let lastStateTime = performance.now();
+let reconnecting = false;
+
+setInterval(() => {
+    if (!loggedIn || playerId === null || reconnecting) {
+        return;
+    }
+
+    const stale = performance.now() - lastStateTime > 4000;
+
+    if (ws.readyState !== WebSocket.OPEN || stale) {
+        reconnecting = true;
+        document.getElementById("reconnect").hidden = false;
+        setTimeout(() => location.reload(), 1500);
+    }
+}, 1000);
 
 ws.onclose = () => {
     status.textContent = "Disconnected";
@@ -376,15 +392,24 @@ function interpolateState(now) {
 
 // Draw every animation frame instead of only when a message arrives
 function render(now) {
-    if (currState) {
+    // Schedule the next frame FIRST: if anything below ever throws, the game
+    // keeps drawing instead of freezing on one frame forever
+    requestAnimationFrame(render);
+
+    if (!currState) {
+        return;
+    }
+
+    try {
         const me = currState.snakes.find(snake => snake.id === playerId);
         const scouting = me && me.alive && me.perks && me.perks.scout;
 
         updateView(scouting ? SCOUT_VIEW_HEIGHT : VIEW_HEIGHT);
         draw(interpolateState(now));
+    } catch (error) {
+        console.error("draw failed, skipping this frame:", error);
+        effects.length = 0;   // drop effects in case one of them caused it
     }
-
-    requestAnimationFrame(render);
 }
 
 requestAnimationFrame(render);
@@ -623,13 +648,10 @@ const perkInfo = {
     ghost: { icon: "👻", label: "Ghost", color: "#c084fc" },
     magnet: { icon: "🧲", label: "Magnet", color: "#38bdf8" },
     feast: { icon: "💎", label: "Feast", color: "#67e8f9" },
-    shield: { icon: "🛡️", label: "Shield", color: "#22d3ee" },
     frenzy: { icon: "🍔", label: "Frenzy", color: "#fb923c" },
     scout: { icon: "🔭", label: "Scout", color: "#a3e635" },
-    freeze: { icon: "❄️", label: "Freeze", color: "#93c5fd" },
     radar: { icon: "📡", label: "Radar", color: "#34d399" },
-    stormsuit: { icon: "☂️", label: "Storm Suit", color: "#fde047" },
-    frozen: { icon: "🥶", label: "Frozen", color: "#bfdbfe" }
+    stormsuit: { icon: "☂️", label: "Storm Suit", color: "#fde047" }
 };
 
 const perkTotals = {};   // full duration of each running perk, for the progress bar
@@ -771,6 +793,8 @@ function drawEffects(now) {
             continue;
         }
 
+        if (t < 0) continue;   // not started yet
+
         if (!onScreen(fx.x, fx.y, 200)) continue;
 
         ctx.save();
@@ -790,7 +814,7 @@ function drawEffects(now) {
             ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.lineWidth = fx.width || 3;
-            ctx.arc(fx.x, fx.y, 8 + (fx.radius || 52) * ease, 0, Math.PI * 2);
+            ctx.arc(fx.x, fx.y, Math.max(0, 8 + (fx.radius || 52) * ease), 0, Math.PI * 2);
             ctx.stroke();
         } else if (fx.kind === "text") {
             ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
@@ -806,36 +830,6 @@ function drawEffects(now) {
 
         ctx.restore();
     }
-}
-
-function spawnFreezeEffect(event) {
-    const born = performance.now();
-
-    // Ice wave out to the freeze radius, so everyone sees who got caught
-    effects.push({ kind: "ring", x: event.x, y: event.y, born, life: 700,
-                   color: "#bfdbfe", radius: event.r, width: 6 });
-    effects.push({ kind: "ring", x: event.x, y: event.y, born: born + 120, life: 700,
-                   color: "#93c5fd", radius: event.r * 0.8, width: 3 });
-}
-
-function spawnShieldEffect(event) {
-    const born = performance.now();
-
-    for (let i = 0; i < 22; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 80 + Math.random() * 140;
-
-        effects.push({
-            kind: "spark", x: event.x, y: event.y,
-            vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-            born, life: 500 + Math.random() * 300,
-            color: i % 2 ? "#67e8f9" : "#ffffff", size: 2 + Math.random() * 2.5
-        });
-    }
-
-    effects.push({ kind: "ring", x: event.x, y: event.y, born, life: 400, color: "#67e8f9", radius: 40 });
-    effects.push({ kind: "text", x: event.x, y: event.y - 24, born, life: 1100,
-                   color: "#67e8f9", text: "🛡️ SHIELD BROKE!", big: true });
 }
 
 // Radar perk: arrows at the screen edge pointing to off-screen players and loot
@@ -931,12 +925,8 @@ function drawRadar(state, me) {
     ctx.restore();
 }
 
-// Each snake's two stripe colors (yours is green; frozen snakes turn icy)
+// Each snake's two stripe colors (yours is green)
 function snakeColors(snake) {
-    if (snake.perks && snake.perks.frozen) {
-        return ["#e0f2fe", "#7dd3fc"];
-    }
-
     const palettes = [
         ["#60a5fa", "#2563eb"],
         ["#c084fc", "#9333ea"],
@@ -1061,20 +1051,6 @@ function drawSnake(snake, isLeader, c = ctx) {
             "#08121a",
             c
         );
-    }
-
-    // Shield: a faint bubble around the head
-    if (snake.perks && snake.perks.shield) {
-        c.save();
-        c.globalAlpha = 0.16 + 0.06 * Math.sin(performance.now() / 200);
-        circle(head.x, head.y, radius + 9, "#22d3ee", c);
-        c.globalAlpha = 0.55;
-        c.strokeStyle = "#67e8f9";
-        c.lineWidth = 1.5;
-        c.beginPath();
-        c.arc(head.x, head.y, radius + 9, 0, Math.PI * 2);
-        c.stroke();
-        c.restore();
     }
 
     // Username
