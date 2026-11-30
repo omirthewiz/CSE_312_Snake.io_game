@@ -6,9 +6,19 @@ const status = document.getElementById("status");
 // Full-screen canvas. Everyone sees the same amount of the world vertically
 // (VIEW_HEIGHT world units), so a bigger monitor isn't an advantage.
 const VIEW_HEIGHT = 900;
+const SCOUT_VIEW_HEIGHT = 1500;   // Scout perk: see much more of the map
+let viewHeight = VIEW_HEIGHT;
 let scale = 1;
 let viewW = 800;
 let viewH = 600;
+
+function updateView(targetHeight) {
+    // ease toward the target so Scout zooms smoothly in and out
+    viewHeight += (targetHeight - viewHeight) * 0.06;
+    scale = canvas.height / viewHeight;
+    viewW = canvas.width / scale;
+    viewH = canvas.height / scale;
+}
 
 function resizeCanvas() {
     const dpr = window.devicePixelRatio || 1;
@@ -16,9 +26,7 @@ function resizeCanvas() {
     canvas.width = Math.round(window.innerWidth * dpr);
     canvas.height = Math.round(window.innerHeight * dpr);
 
-    scale = canvas.height / VIEW_HEIGHT;
-    viewW = canvas.width / scale;
-    viewH = canvas.height / scale;
+    updateView(viewHeight);
 }
 
 window.addEventListener("resize", resizeCanvas);
@@ -173,6 +181,10 @@ ws.onmessage = (event) => {
         for (const event of message.events || []) {
             if (event.type === "pickup") {
                 spawnPickupEffect(event);
+            } else if (event.type === "freeze") {
+                spawnFreezeEffect(event);
+            } else if (event.type === "shield") {
+                spawnShieldEffect(event);
             }
         }
     }
@@ -365,6 +377,10 @@ function interpolateState(now) {
 // Draw every animation frame instead of only when a message arrives
 function render(now) {
     if (currState) {
+        const me = currState.snakes.find(snake => snake.id === playerId);
+        const scouting = me && me.alive && me.perks && me.perks.scout;
+
+        updateView(scouting ? SCOUT_VIEW_HEIGHT : VIEW_HEIGHT);
         draw(interpolateState(now));
     }
 
@@ -514,6 +530,8 @@ function draw(state) {
     drawEffects(now);
 
     ctx.restore();
+
+    drawRadar(state, player);
 }
 function updateLeaderboard(state) {
     const alivePlayers = state.snakes
@@ -604,7 +622,14 @@ const perkInfo = {
     speed: { icon: "⚡", label: "Speed", color: "#fbbf24" },
     ghost: { icon: "👻", label: "Ghost", color: "#c084fc" },
     magnet: { icon: "🧲", label: "Magnet", color: "#38bdf8" },
-    feast: { icon: "💎", label: "Feast", color: "#67e8f9" }
+    feast: { icon: "💎", label: "Feast", color: "#67e8f9" },
+    shield: { icon: "🛡️", label: "Shield", color: "#22d3ee" },
+    frenzy: { icon: "🍔", label: "Frenzy", color: "#fb923c" },
+    scout: { icon: "🔭", label: "Scout", color: "#a3e635" },
+    freeze: { icon: "❄️", label: "Freeze", color: "#93c5fd" },
+    radar: { icon: "📡", label: "Radar", color: "#34d399" },
+    stormsuit: { icon: "☂️", label: "Storm Suit", color: "#fde047" },
+    frozen: { icon: "🥶", label: "Frozen", color: "#bfdbfe" }
 };
 
 const perkTotals = {};   // full duration of each running perk, for the progress bar
@@ -641,7 +666,7 @@ function updatePerks(state) {
 
         // Pop in for the first 0.4s after the perk starts
         const age = performance.now() - perkTotals[kind].started;
-        chip.style.transform = `scale(${1 + 0.3 * Math.max(0, 1 - age / 400)})`;
+        chip.style.transform = `scale(${1 + 0.12 * Math.max(0, 1 - age / 400)})`;
 
         const label = document.createElement("span");
         label.textContent = `${info.icon} ${info.label} ${(left / 20).toFixed(1)}s`;
@@ -764,7 +789,8 @@ function drawEffects(now) {
             ctx.strokeStyle = fx.color;
             ctx.lineWidth = 3;
             ctx.beginPath();
-            ctx.arc(fx.x, fx.y, 8 + 52 * ease, 0, Math.PI * 2);
+            ctx.lineWidth = fx.width || 3;
+            ctx.arc(fx.x, fx.y, 8 + (fx.radius || 52) * ease, 0, Math.PI * 2);
             ctx.stroke();
         } else if (fx.kind === "text") {
             ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
@@ -780,6 +806,148 @@ function drawEffects(now) {
 
         ctx.restore();
     }
+}
+
+function spawnFreezeEffect(event) {
+    const born = performance.now();
+
+    // Ice wave out to the freeze radius, so everyone sees who got caught
+    effects.push({ kind: "ring", x: event.x, y: event.y, born, life: 700,
+                   color: "#bfdbfe", radius: event.r, width: 6 });
+    effects.push({ kind: "ring", x: event.x, y: event.y, born: born + 120, life: 700,
+                   color: "#93c5fd", radius: event.r * 0.8, width: 3 });
+}
+
+function spawnShieldEffect(event) {
+    const born = performance.now();
+
+    for (let i = 0; i < 22; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 80 + Math.random() * 140;
+
+        effects.push({
+            kind: "spark", x: event.x, y: event.y,
+            vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+            born, life: 500 + Math.random() * 300,
+            color: i % 2 ? "#67e8f9" : "#ffffff", size: 2 + Math.random() * 2.5
+        });
+    }
+
+    effects.push({ kind: "ring", x: event.x, y: event.y, born, life: 400, color: "#67e8f9", radius: 40 });
+    effects.push({ kind: "text", x: event.x, y: event.y - 24, born, life: 1100,
+                   color: "#67e8f9", text: "🛡️ SHIELD BROKE!", big: true });
+}
+
+// Radar perk: arrows at the screen edge pointing to off-screen players and loot
+function drawRadar(state, me) {
+    if (!me || !me.alive || !me.perks || !me.perks.radar || me.body.length === 0) {
+        return;
+    }
+
+    const dpr = window.devicePixelRatio || 1;
+    const head = me.body[0];
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    // Keep arrows inside a frame that avoids the HUD (top bar, perk bar)
+    const left = 40 * dpr;
+    const right = canvas.width - 40 * dpr;
+    const top = 80 * dpr;
+    const bottom = canvas.height - 110 * dpr;
+    const targets = [];
+
+    for (const snake of state.snakes) {
+        if (snake.alive && snake.id !== playerId && snake.body.length > 0) {
+            targets.push({ x: snake.body[0].x, y: snake.body[0].y,
+                           color: snakeColors(snake)[0], label: snake.name });
+        }
+    }
+
+    for (const item of state.loot || []) {
+        targets.push({ x: item.x, y: item.y, color: "#facc15",
+                       label: (perkInfo[item.kind] || { icon: "★" }).icon });
+    }
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+    const labelBoxes = [];   // labels already drawn, so clustered ones don't pile up
+
+    for (const target of targets) {
+        if (onScreen(target.x, target.y, 0)) continue;
+
+        const distance = Math.hypot(target.x - head.x, target.y - head.y);
+
+        if (distance > 4000) continue;
+
+        // Point on the screen edge in the target's direction
+        const angle = Math.atan2(target.y - head.y, target.x - head.x);
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        const reachX = dx > 0 ? (right - cx) / dx : (left - cx) / Math.min(dx, -1e-6);
+        const reachY = dy > 0 ? (bottom - cy) / dy : (top - cy) / Math.min(dy, -1e-6);
+        const reach = Math.min(Math.abs(reachX), Math.abs(reachY));
+        const px = cx + dx * reach;
+        const py = cy + dy * reach;
+        const size = 11 * dpr;
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(angle);
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = target.color;
+        ctx.shadowColor = target.color;
+        ctx.shadowBlur = settings.glow ? 10 : 0;
+        ctx.beginPath();
+        ctx.moveTo(size, 0);
+        ctx.lineTo(-size * 0.7, size * 0.75);
+        ctx.lineTo(-size * 0.7, -size * 0.75);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Label (name or loot icon) and distance, nudged toward the center,
+        // kept fully on screen, and skipped if it would overlap another label
+        const text = `${target.label} ${Math.round(distance / 10)}m`;
+
+        ctx.font = `bold ${11 * dpr}px Arial`;
+
+        const halfW = ctx.measureText(text).width / 2 + 4 * dpr;
+        const halfH = 8 * dpr;
+        const lx = Math.min(Math.max(px - dx * 30 * dpr, halfW + 4 * dpr), canvas.width - halfW - 4 * dpr);
+        const ly = py - dy * 22 * dpr;
+
+        const overlaps = labelBoxes.some(box =>
+            Math.abs(box.x - lx) < box.halfW + halfW && Math.abs(box.y - ly) < box.halfH + halfH);
+
+        if (!overlaps) {
+            labelBoxes.push({ x: lx, y: ly, halfW, halfH });
+            ctx.fillStyle = target.color;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(text, lx, ly);
+        }
+    }
+
+    ctx.restore();
+}
+
+// Each snake's two stripe colors (yours is green; frozen snakes turn icy)
+function snakeColors(snake) {
+    if (snake.perks && snake.perks.frozen) {
+        return ["#e0f2fe", "#7dd3fc"];
+    }
+
+    const palettes = [
+        ["#60a5fa", "#2563eb"],
+        ["#c084fc", "#9333ea"],
+        ["#fb7185", "#e11d48"],
+        ["#fbbf24", "#d97706"],
+        ["#22d3ee", "#0891b2"]
+    ];
+
+    return snake.id === playerId
+        ? ["#55ffc1", "#1eae83"]
+        : palettes[Math.abs(snake.id) % palettes.length];
 }
 
 function drawGrid() {
@@ -843,18 +1011,7 @@ function drawSnake(snake, isLeader, c = ctx) {
         return;
     }
 
-    const palettes = [
-        ["#60a5fa", "#2563eb"],
-        ["#c084fc", "#9333ea"],
-        ["#fb7185", "#e11d48"],
-        ["#fbbf24", "#d97706"],
-        ["#22d3ee", "#0891b2"]
-    ];
-
-    const colors = snake.id === playerId
-        ? ["#55ffc1", "#1eae83"]
-        : palettes[Math.abs(snake.id) % palettes.length];
-
+    const colors = snakeColors(snake);
     const radius = snake.size;
 
     c.save();
@@ -904,6 +1061,20 @@ function drawSnake(snake, isLeader, c = ctx) {
             "#08121a",
             c
         );
+    }
+
+    // Shield: a faint bubble around the head
+    if (snake.perks && snake.perks.shield) {
+        c.save();
+        c.globalAlpha = 0.16 + 0.06 * Math.sin(performance.now() / 200);
+        circle(head.x, head.y, radius + 9, "#22d3ee", c);
+        c.globalAlpha = 0.55;
+        c.strokeStyle = "#67e8f9";
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.arc(head.x, head.y, radius + 9, 0, Math.PI * 2);
+        c.stroke();
+        c.restore();
     }
 
     // Username

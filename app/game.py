@@ -15,8 +15,16 @@ maxloot=6
 lootevery=100      # a new loot item can appear every 5s
 lootlife=600       # loot disappears after 30s, so it stays near the current edge
 lootfeast=50       # a feast is worth 50 length (normal food is 3)
-perktime={"speed":200, "magnet":200, "ghost":80}   # ticks: 10s, 10s, 4s (ghost was too strong at 10s)
-lootperktime={"speed":500, "magnet":500, "ghost":160}   # loot perks: 25s, 25s, 8s (ghost stays short)
+# perk durations in ticks (20 ticks = 1s). Ghost is short because it is strong.
+perktime={"speed":200, "magnet":200, "ghost":80, "shield":300, "frenzy":200, "scout":300, "radar":300}
+lootperktime={"speed":500, "magnet":500, "ghost":160, "shield":600, "frenzy":400, "scout":500, "radar":500,
+              "stormsuit":100}   # storm suit (loot only): no red-zone damage for 5s
+perkkinds=["speed","ghost","magnet","shield","frenzy","scout","freeze","radar"]   # power-ups on the map
+lootkinds=["feast","speed","ghost","magnet","shield","frenzy","scout","freeze","radar","stormsuit"]   # storm loot
+timers=["speed","ghost","magnet","shield","frenzy","scout","radar","stormsuit","frozen"]   # per-snake countdowns
+freezeradius=450   # freeze: every other snake this close moves at half speed...
+freezetime=60      # ...for 3s (loot freeze: 1.5x the radius, 4s)
+shieldescape=20    # when a shield breaks you get 1s of ghost to get away
 lootbonus=10       # every loot power-up also gives +10 length
 feed = []          # kill feed: recent deaths shown to everyone
 feedlife=120       # each entry shows for 6s
@@ -76,6 +84,8 @@ def addplayer(sock, name=None):
                   "body":[{"x":x,"y":y}], "grow":5, "alive":True,
                   "speed":0, "ghost":spawnprotect, "magnet":0, "size":5, "targetdir":0, "sprint":False, "startlen":6,
                   "outside":False, "outsideticks":0, "zonecd":0, "kills":0}
+    for k in timers:
+        players[pid].setdefault(k, 0)
     return pid
 
 def removeplayer(pid):
@@ -118,7 +128,7 @@ def spawnfood():
 
 def spawnpowerups():
     while len(powerups)<powerupcount:
-        kind=random.choice(["speed","ghost","magnet"])
+        kind=random.choice(perkkinds)
         a=random.random()*math.pi*2
         rr=random.random()*zone["r"]
         powerups.append({"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr, "kind":kind})
@@ -130,7 +140,7 @@ def spawnloot():
         a=random.random()*math.pi*2
         rr=zone["r"]+40+random.random()*200
         loot.append({"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr,
-                     "kind":random.choice(["feast","speed","ghost","magnet"]), "t":frame})
+                     "kind":random.choice(lootkinds), "t":frame})
 
 def findleader():
     # the crowned snake: longest living snake (same as #1 on the leaderboard)
@@ -145,6 +155,22 @@ def addfeed(kind, victim, killer=""):
     feedid+=1
     feed.append({"id":feedid, "kind":kind, "victim":victim, "killer":killer, "t":frame})
     del feed[:-feedmax]
+
+def applyperk(p, kind, isloot):
+    if kind=="freeze":
+        # instant: every other living snake nearby moves at half speed for a while
+        r=freezeradius*(1.5 if isloot else 1)
+        head=p["body"][0]
+        for q in players.values():
+            if q is p or not q["alive"] or not q["body"]:
+                continue
+            dx=q["body"][0]["x"]-head["x"]
+            dy=q["body"][0]["y"]-head["y"]
+            if dx*dx+dy*dy<r*r:
+                q["frozen"]=max(q["frozen"], freezetime+20 if isloot else freezetime)
+        events.append({"type":"freeze", **pt(head), "r":round(r)})
+    else:
+        p[kind]=(lootperktime if isloot else perktime)[kind]
 
 def killsnake(p, reason, killer=None):
     bounty=killer is not None and p is players.get(leaderid)
@@ -172,9 +198,9 @@ def respawn(p):
     p["targetdir"]=0
     p["grow"]=5
     p["size"]=5
-    p["speed"]=0
+    for k in timers:
+        p[k]=0
     p["ghost"]=spawnprotect
-    p["magnet"]=0
     p["outside"]=False
     p["outsideticks"]=0
     p["zonecd"]=0
@@ -193,12 +219,9 @@ def tick():
     for p in players.values():
         if not p["alive"]:
             continue
-        if p["speed"]>0:
-            p["speed"]-=1
-        if p["ghost"]>0:
-            p["ghost"]-=1
-        if p["magnet"]>0:
-            p["magnet"]-=1
+        for k in timers:
+            if p[k]>0:
+                p[k]-=1
         d=p["targetdir"]-p["dir"]
         while d>math.pi: d-=2*math.pi
         while d<-math.pi: d+=2*math.pi
@@ -208,6 +231,8 @@ def tick():
         sprinting=p["sprint"] and len(p["body"])>p["startlen"]
         head=p["body"][0]
         sp=speed*2 if (sprinting or p["speed"]>0) else speed
+        if p["frozen"]>0:
+            sp*=0.5   # hit by someone's freeze
         nx=head["x"]+math.cos(p["dir"])*sp
         ny=head["y"]+math.sin(p["dir"])*sp
         p["body"].insert(0, {"x":nx, "y":ny})
@@ -224,13 +249,13 @@ def tick():
             dy=f["y"]-ny
             if dx*dx+dy*dy<(p["size"]+5)**2:
                 food.remove(f)
-                p["grow"]+=3
+                p["grow"]+=6 if p["frenzy"]>0 else 3   # frenzy: food worth 2x
         for u in powerups[:]:
             dx=u["x"]-nx
             dy=u["y"]-ny
             if dx*dx+dy*dy<(p["size"]+8)**2:
                 powerups.remove(u)
-                p[u["kind"]]=perktime[u["kind"]]
+                applyperk(p, u["kind"], False)
                 events.append({"type":"pickup", "kind":u["kind"], "loot":False, **pt(u)})
         for u in loot[:]:
             dx=u["x"]-nx
@@ -241,7 +266,7 @@ def tick():
                 if u["kind"]=="feast":
                     p["grow"]+=lootfeast
                 else:
-                    p[u["kind"]]=lootperktime[u["kind"]]
+                    applyperk(p, u["kind"], True)
                     p["grow"]+=lootbonus
         if p["grow"]>0:
             p["grow"]-=1
@@ -259,7 +284,12 @@ def tick():
         head=p["body"][0]
         dx=head["x"]-zone["x"]
         dy=head["y"]-zone["y"]
-        if dx*dx+dy*dy>zone["r"]*zone["r"]:
+        if dx*dx+dy*dy>zone["r"]*zone["r"] and p["stormsuit"]>0:
+            # storm suit: no red-zone damage. Counts as already outside, so when it
+            # runs out you get the drain but not the exit hit
+            p["outside"]=True
+            p["outsideticks"]=0
+        elif dx*dx+dy*dy>zone["r"]*zone["r"]:
             body=p["body"]
             if not p["outside"]:
                 # just crossed out: lose 25% (never below starting size)
@@ -290,9 +320,15 @@ def tick():
                 dx=seg["x"]-head["x"]
                 dy=seg["y"]-head["y"]
                 if dx*dx+dy*dy<(p["size"]+q["size"])**2:
-                    killsnake(p, "crash", q)   # q gets credit for the kill
+                    if p["shield"]>0:
+                        # shield breaks instead of dying, plus 1s of ghost to get away
+                        p["shield"]=0
+                        p["ghost"]=shieldescape
+                        events.append({"type":"shield", **pt(head)})
+                    else:
+                        killsnake(p, "crash", q)   # q gets credit for the kill
                     break
-            if not p["alive"]:
+            if not p["alive"] or p["ghost"]>0:
                 break
 
 def pt(o):
@@ -319,5 +355,5 @@ async def broadcast():
 def snapshot():
     return [{"id":pid, "name":p["name"], "body":[pt(s) for s in p["body"]], "size":p["size"],
              "alive":p["alive"], "ghost":p["ghost"]>0, "kills":p["kills"],
-             "perks":{k:p[k] for k in perktime if p[k]>0},   # ticks left on each active perk
+             "perks":{k:p[k] for k in timers if p[k]>0},   # ticks left on each active perk (and frozen)
              "reason":p.get("deathreason",""), "killer":p.get("killedby","")} for pid,p in players.items()]

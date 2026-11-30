@@ -550,7 +550,7 @@ html, body {
     left: 50%;
     transform: translateX(-50%);
     display: flex;
-    gap: 10px;
+    gap: 16px;
     z-index: 6;
     pointer-events: none;
 }
