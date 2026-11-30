@@ -665,3 +665,51 @@ html, body {
     80%  { opacity: 1; }
     100% { opacity: 0; }
 }
+
+/* How-to-play screen shown before joining */
+.intro-panel {
+    width: min(600px, calc(100vw - 32px));
+}
+
+.intro-list {
+    margin: 0;
+    padding-left: 18px;
+    color: #cbd5e1;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.intro-list b {
+    color: #f1f5f9;
+}
+
+.intro-list b.red {
+    color: #fca5a5;
+}
+
+.intro-zone {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+}
+
+.zone-diagram {
+    flex: 0 0 180px;
+    width: 180px;
+}
+
+@media (max-width: 560px) {
+    .intro-zone {
+        flex-direction: column;
+    }
+}
+
+.intro-actions {
+    align-items: center;
+    justify-content: space-between;
+}
+
+.intro-actions .btn {
+    padding: 12px 36px;
+    font-size: 17px;
+}

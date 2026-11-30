@@ -85,7 +85,7 @@ document.getElementById("settings-btn").addEventListener("click", () => toggleSe
 document.getElementById("resume-btn").addEventListener("click", () => toggleSettings(false));
 
 window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && loggedIn) {
+    if (event.key === "Escape" && loggedIn && document.getElementById("intro").hidden) {
         toggleSettings(!settingsOpen());
     }
 });
@@ -116,7 +116,18 @@ if (loggedIn) {
 }
 
 const proto = location.protocol === "https:" ? "wss://" : "ws://";
-const ws = new WebSocket(proto + location.host + "/ws");
+// The game connection opens when the player presses Play on the intro
+// screen (or right away if they chose to skip it), so their snake doesn't
+// spawn while they're still reading. Until then "ws" is a stand-in that is
+// always closed, so every "ws.readyState === WebSocket.OPEN" check is false.
+let ws = { readyState: WebSocket.CLOSED, send() {} };
+
+function connect() {
+    ws = new WebSocket(proto + location.host + "/ws");
+    ws.onopen = onSocketOpen;
+    ws.onmessage = onSocketMessage;
+    ws.onclose = onSocketClose;
+}
 
 let playerId = null;
 let cameraX = 0;
@@ -167,7 +178,7 @@ const hitmarker = document.getElementById("hitmarker");
 const hitmarkerText = document.getElementById("hitmarker-text");
 let lastFeedId = null;
 
-ws.onopen = () => {
+const onSocketOpen = () => {
     status.textContent = "Connected";
     sendView();
 };
@@ -192,7 +203,7 @@ window.addEventListener("resize", () => {
     }
 });
 
-ws.onmessage = (event) => {
+const onSocketMessage = (event) => {
     const message = JSON.parse(event.data);
 
     if (message.type === "welcome") {
@@ -246,7 +257,7 @@ setInterval(() => {
     }
 }, 1000);
 
-ws.onclose = () => {
+const onSocketClose = () => {
     status.textContent = "Disconnected";
 
     // The server refuses the game connection without a valid login
@@ -1230,4 +1241,45 @@ function drawSnake(snake, isLeader, c = ctx) {
     }
 
     c.restore();
+}
+
+// ----- Intro: how to play, shown before joining -----
+const intro = document.getElementById("intro");
+const introSkip = document.getElementById("intro-skip");
+
+function startGame() {
+    intro.hidden = true;
+    status.textContent = "connecting...";
+    connect();
+}
+
+document.getElementById("play-btn").addEventListener("click", () => {
+    if (introSkip.checked) {
+        try {
+            localStorage.setItem("snakeSkipIntro", "1");
+        } catch (e) {
+            // storage blocked: the intro just shows again next time
+        }
+    }
+
+    startGame();
+});
+
+if (loggedIn) {
+    let skip = false;
+
+    try {
+        skip = localStorage.getItem("snakeSkipIntro") === "1";
+    } catch (e) {
+        // storage blocked: show the intro
+    }
+
+    if (skip) {
+        startGame();
+    } else {
+        status.textContent = "Ready to play";
+        intro.hidden = false;
+    }
+} else {
+    status.textContent = "Not logged in";
 }

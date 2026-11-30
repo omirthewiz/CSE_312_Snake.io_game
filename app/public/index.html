@@ -73,6 +73,45 @@
           </div>
       </div>
 
+      <div id="intro" class="overlay" hidden>
+          <div class="panel intro-panel">
+              <h2>How to play</h2>
+
+              <ul class="intro-list">
+                  <li>🖱️ <b>Move your mouse</b> to steer. Hold <b>Shift</b> to sprint (costs length). <b>Esc</b> opens settings.</li>
+                  <li>🍎 <b>Eat the glowing dots</b> to grow. The longest snake wears the 👑 crown.</li>
+                  <li>⚔️ <b>Make other snakes crash into your body</b> to eliminate them. If <b>your head</b> hits another snake, you're out.</li>
+              </ul>
+
+              <h3>The storm</h3>
+              <div class="intro-zone">
+                  <svg class="zone-diagram" viewBox="0 0 240 130" aria-hidden="true">
+                      <rect width="240" height="130" rx="12" fill="rgba(239, 68, 68, 0.18)"/>
+                      <circle cx="120" cy="65" r="50" fill="#0b1422" stroke="#ef4444" stroke-width="3"/>
+                      <path d="M92 78 q12 -18 28 -6 t28 -8" stroke="#55ffc1" stroke-width="7" fill="none" stroke-linecap="round"/>
+                      <circle cx="148" cy="64" r="5" fill="#55ffc1"/>
+                      <text x="120" y="42" text-anchor="middle" fill="#55ffc1" font-size="11" font-weight="bold">SAFE ZONE</text>
+                      <text x="16" y="20" fill="#fca5a5" font-size="11" font-weight="bold">STORM</text>
+                      <text x="224" y="120" text-anchor="end" fill="#fde047" font-size="14">💎</text>
+                  </svg>
+                  <ul class="intro-list">
+                      <li>Stay inside the <b>safe zone</b> (the dark circle). The <b class="red">red area</b> outside it is the storm.</li>
+                      <li>The safe zone <b>shrinks</b> over about 7 minutes, then a <b>new round</b> starts at full size. It also grows when more players join.</li>
+                      <li>Leaving costs <b>30%</b> of your length right away, then <b>12% every second</b> you stay out. Get too small and you're out.</li>
+                      <li>💎 <b>Storm loot</b> (gold) only appears just outside the zone: big rewards if you get back in fast.</li>
+                  </ul>
+              </div>
+
+              <h3>Power-ups</h3>
+              <p class="note">⚡ speed · 👻 ghost · 🧲 magnet · 🍔 frenzy · 🔭 scout · 📡 radar. Details anytime in the Esc menu.</p>
+
+              <div class="panel-actions intro-actions">
+                  <label class="toggle"><input type="checkbox" id="intro-skip"> Don't show this again</label>
+                  <button id="play-btn" class="btn" type="button">Play</button>
+              </div>
+          </div>
+      </div>
+
       <div id="reconnect" class="overlay" hidden>
           <div class="panel">
               <h2>Reconnecting…</h2>
