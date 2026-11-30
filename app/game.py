@@ -35,6 +35,7 @@ zonestart=2700      # zone radius at the start of a round with 1 player...
 zoneperplayer=150   # ...+150 per extra human player (bots don't count)
 zonemax=4500
 roundstart=zonestart   # the start radius this round has grown to
+zonegrowing=False      # true while the zone is expanding for new players (announced once)
 zone = {"x":W/2, "y":H/2, "r":zonestart}
 zonemin=900        # end-of-round circle with 1 player...
 zoneminperplayer=50   # ...+50 per extra human player
@@ -58,19 +59,25 @@ def zonesize():
             min(zonemin+zoneminperplayer*extra, zoneminmax))
 
 def shrinkzone():
-    global roundstart
+    global roundstart, zonegrowing
     start, end=zonesize()
     if start>roundstart:
         # players joined mid-round: grow the zone a little each tick until it fits them
+        if not zonegrowing:
+            zonegrowing=True
+            events.append({"type":"zone", "kind":"grow"})   # tell players why it's moving
         grow=min(start-roundstart, 2)
         roundstart+=grow
         zone["r"]+=grow
+    else:
+        zonegrowing=False
     if zone["r"]>end:
         zone["r"]-=max(roundstart-end, 0)/roundticks
     else:
         roundstart=start      # new round: back to full size so snakes spread out again
         zone["r"]=start
         loot.clear()          # old loot would now be inside the zone
+        events.append({"type":"zone", "kind":"round"})
 
 def spawnpoint():
     # try 15 random spots in the zone, keep the one farthest from every living snake
@@ -287,6 +294,9 @@ def tick():
             p["body"].pop()
     # zone damage + death
     leaderid=findleader()   # who wears the crown when collisions are checked
+    # bounding box of every 16-segment chunk of every body, so crash checks only
+    # look at segments near a head instead of every segment of every snake
+    hitboxes={id(q):chunkboxes(q["body"]) for q in players.values() if q["alive"]}
     for p in players.values():
         if not p["alive"]:
             continue
@@ -324,14 +334,23 @@ def tick():
             continue
         if p["ghost"]>0:
             continue
+        hx=head["x"]
+        hy=head["y"]
         for q in players.values():
-            if not q["alive"] or q is p:
+            if not q["alive"] or q is p or id(q) not in hitboxes:
                 continue
-            for i,seg in enumerate(q["body"]):
-                dx=seg["x"]-head["x"]
-                dy=seg["y"]-head["y"]
-                if dx*dx+dy*dy<(p["size"]+q["size"])**2:
-                    killsnake(p, "crash", q)   # q gets credit for the kill
+            reach=p["size"]+q["size"]
+            body=q["body"]
+            for k,(x0,x1,y0,y1) in enumerate(hitboxes[id(q)]):
+                if hx<x0-reach or hx>x1+reach or hy<y0-reach or hy>y1+reach:
+                    continue   # this whole chunk is too far away
+                for seg in body[k*chunk:(k+1)*chunk]:
+                    dx=seg["x"]-hx
+                    dy=seg["y"]-hy
+                    if dx*dx+dy*dy<reach*reach:
+                        killsnake(p, "crash", q)   # q gets credit for the kill
+                        break
+                if not p["alive"]:
                     break
             if not p["alive"]:
                 break
@@ -349,6 +368,16 @@ viewhalf=450       # the client shows 900 world units vertically (half = 450)...
 scoutview=1500/900 # ...1500 with Scout
 viewmargin=70      # extra room for snake thickness, names and movement between updates
 chunk=16           # long bodies are checked in chunks of 16 segments, not one by one
+
+def chunkboxes(body):
+    # (min x, max x, min y, max y) of each 16-segment chunk of a body
+    boxes=[]
+    for i in range(0, len(body), chunk):
+        part=body[i:i+chunk]
+        xs=[seg["x"] for seg in part]
+        ys=[seg["y"] for seg in part]
+        boxes.append((min(xs), max(xs), min(ys), max(ys)))
+    return boxes
 
 def bodyinfo(p):
     # once per tick per snake: whole-number [x0,y0,x1,y1,...] + a bounding box per chunk

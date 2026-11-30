@@ -218,6 +218,10 @@ ws.onmessage = (event) => {
         for (const event of message.events || []) {
             if (event.type === "pickup") {
                 spawnPickupEffect(event);
+            } else if (event.type === "zone") {
+                showAnnouncement(event.kind === "round"
+                    ? "🌪 NEW ROUND: the storm resets!"
+                    : "🌐 More players joined: the safe zone is growing");
             }
         }
     }
@@ -866,6 +870,22 @@ function showHitmarker(entry) {
     void hitmarker.offsetWidth;
     hitmarker.classList.add("show");
 }
+
+// Big message under the title for zone changes (new round, zone growing)
+const announce = document.getElementById("announce");
+
+function showAnnouncement(text) {
+    announce.textContent = text;
+    announce.hidden = false;
+    announce.classList.remove("show");
+    void announce.offsetWidth;   // restart the animation
+    announce.classList.add("show");
+}
+
+announce.addEventListener("animationend", () => {
+    announce.hidden = true;
+    announce.classList.remove("show");
+});
 
 hitmarker.addEventListener("animationend", () => {
     hitmarker.hidden = true;
