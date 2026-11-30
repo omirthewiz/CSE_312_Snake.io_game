@@ -15,6 +15,9 @@ frame=0
 speed=4
 turn=.30          # max turn per tick (radians): a U-turn takes ~0.5s
 spawnprotect=40    # ticks of ghost after (re)spawning = 2s at 20/s
+zonehit=.25        # crossing out of the zone costs 25% of your length...
+zonedrain=.10      # ...then 10% more every second you stay outside
+zonehitcd=60       # the 25% hit can happen at most once every 3s (no repeat hits on the edge)
 
 def shrinkzone():
     if zone["r"]>zonemin:
@@ -52,7 +55,8 @@ def addplayer(sock, name=None):
     x,y=spawnpoint()
     players[pid]={"sock":sock, "name":name or f"p{pid}", "dir":0,
                   "body":[{"x":x,"y":y}], "grow":5, "alive":True,
-                  "speed":0, "ghost":spawnprotect, "magnet":0, "size":5, "targetdir":0, "sprint":False, "startlen":6}
+                  "speed":0, "ghost":spawnprotect, "magnet":0, "size":5, "targetdir":0, "sprint":False, "startlen":6,
+                  "outside":False, "outsideticks":0, "zonecd":0}
     return pid
 
 def removeplayer(pid):
@@ -113,6 +117,9 @@ def respawn(p):
     p["speed"]=0
     p["ghost"]=spawnprotect
     p["magnet"]=0
+    p["outside"]=False
+    p["outsideticks"]=0
+    p["zonecd"]=0
     p["alive"]=True
 
 def tick():
@@ -173,14 +180,31 @@ def tick():
     for p in players.values():
         if not p["alive"]:
             continue
+        if p["zonecd"]>0:
+            p["zonecd"]-=1
         head=p["body"][0]
         dx=head["x"]-zone["x"]
         dy=head["y"]-zone["y"]
-        if dx*dx+dy*dy>zone["r"]*zone["r"] and frame%20==0:
-            if len(p["body"])>1:
-                p["body"].pop()
-            else:
-                killsnake(p, "zone")
+        if dx*dx+dy*dy>zone["r"]*zone["r"]:
+            body=p["body"]
+            if not p["outside"]:
+                # just crossed out: lose 25% (never below starting size)
+                p["outside"]=True
+                p["outsideticks"]=0
+                if p["zonecd"]==0:
+                    keep=max(len(body)-int(len(body)*zonehit), min(len(body), p["startlen"]))
+                    del body[keep:]
+                    p["zonecd"]=zonehitcd
+            p["outsideticks"]+=1
+            if p["outsideticks"]%20==0:
+                # every second outside: lose 10% (at least 1); shrinking below starting size kills
+                loss=max(1, int(len(body)*zonedrain))
+                if len(body)-loss<p["startlen"]:
+                    killsnake(p, "zone")
+                else:
+                    del body[-loss:]
+        else:
+            p["outside"]=False
         if not p["alive"]:
             continue
         if p["ghost"]>0:
