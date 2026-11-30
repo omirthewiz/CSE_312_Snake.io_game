@@ -36,6 +36,8 @@ const leaderboardList = document.getElementById("leaderboard-list");
 const playerScore = document.getElementById("player-score");
 const playerCount = document.getElementById("player-count");
 const zoneRadius = document.getElementById("zone-radius");
+const killFeed = document.getElementById("kill-feed");
+let lastFeedKey = "";
 
 ws.onopen = () => {
     status.textContent = "Connected";
@@ -56,6 +58,7 @@ ws.onmessage = (event) => {
         // Drawing happens in render(); the HUD only needs new data
         updateStatus(message);
         updateLeaderboard(message);
+        updateFeed(message);
     }
 };
 
@@ -159,7 +162,9 @@ function updateStatus(state) {
             // The server resets direction on respawn, so resend ours after
             lastSentDir = null;
 
-            if (player.reason === "crash") {
+            if (player.reason === "crash" && player.killer) {
+                deathReason.textContent = `You crashed into ${player.killer}!`;
+            } else if (player.reason === "crash") {
                 deathReason.textContent = "You crashed into another snake!";
             } else if (player.reason === "zone") {
                 deathReason.textContent = "You stayed outside the safe zone!";
@@ -411,7 +416,7 @@ function draw(state) {
 
     // Draw snakes
     for (const snake of state.snakes) {
-        drawSnake(snake);
+        drawSnake(snake, snake.id === state.leader);
     }
 
     ctx.restore();
@@ -438,6 +443,14 @@ function updateLeaderboard(state) {
             name.textContent += " (You)";
         }
 
+        if (snake.id === state.leader) {
+            name.textContent = "👑 " + name.textContent;
+        }
+
+        if (snake.kills > 0) {
+            name.textContent += ` ⚔${snake.kills}`;
+        }
+
         const score = document.createElement("span");
         score.textContent = snake.body.length;
 
@@ -452,6 +465,44 @@ function updateLeaderboard(state) {
     playerScore.textContent = player ? player.body.length : 0;
     playerCount.textContent = alivePlayers.length;
     zoneRadius.textContent = Math.round(state.zone.r);
+}
+
+// Kill feed. Names are typed by users, so only textContent is used
+// (never innerHTML) to prevent HTML injection.
+function updateFeed(state) {
+    const entries = state.feed || [];
+    const key = JSON.stringify(entries);
+
+    // Only rebuild when something changed (not 20 times a second)
+    if (key === lastFeedKey) {
+        return;
+    }
+
+    lastFeedKey = key;
+
+    const me = state.snakes.find(snake => snake.id === playerId);
+    const myName = me ? me.name : null;
+
+    killFeed.replaceChildren();
+
+    for (const entry of entries) {
+        const row = document.createElement("div");
+        row.className = "feed-entry " + entry.kind;
+
+        if (entry.kind === "bounty") {
+            row.textContent = `👑 ${entry.killer} claimed the bounty on ${entry.victim}`;
+        } else if (entry.kind === "crash") {
+            row.textContent = `${entry.victim} crashed into ${entry.killer}`;
+        } else {
+            row.textContent = `${entry.victim} was swallowed by the storm`;
+        }
+
+        if (myName && (entry.victim === myName || entry.killer === myName)) {
+            row.classList.add("me");
+        }
+
+        killFeed.appendChild(row);
+    }
 }
 
 function drawGrid() {
@@ -477,7 +528,7 @@ function drawGrid() {
     ctx.stroke();
 }
 
-function drawSnake(snake) {
+function drawSnake(snake, isLeader) {
     if (!snake.alive || snake.body.length === 0) {
         return;
     }
@@ -560,6 +611,12 @@ function drawSnake(snake) {
         head.x,
         head.y - radius - 12
     );
+
+    // Bounty crown on the leader
+    if (isLeader) {
+        ctx.font = "20px Arial";
+        ctx.fillText("👑", head.x, head.y - radius - 28);
+    }
 
     ctx.restore();
 }

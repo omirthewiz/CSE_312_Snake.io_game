@@ -14,6 +14,11 @@ lootevery=100      # a new loot item can appear every 5s
 lootlife=600       # loot disappears after 30s, so it stays near the current edge
 lootfeast=20       # a feast is worth 20 length (normal food is 3)
 lootpower=400      # loot power-ups last 20s (normal ones last 10s)
+feed = []          # kill feed: recent deaths shown to everyone
+feedlife=120       # each entry shows for 6s
+feedmax=5
+bountybonus=20     # length gained for eliminating the leader (the crowned snake)
+leaderid=None
 zonestart=1000
 zone = {"x":W/2, "y":H/2, "r":zonestart}
 zonemin=200
@@ -63,7 +68,7 @@ def addplayer(sock, name=None):
     players[pid]={"sock":sock, "name":name or f"p{pid}", "dir":0,
                   "body":[{"x":x,"y":y}], "grow":5, "alive":True,
                   "speed":0, "ghost":spawnprotect, "magnet":0, "size":5, "targetdir":0, "sprint":False, "startlen":6,
-                  "outside":False, "outsideticks":0, "zonecd":0}
+                  "outside":False, "outsideticks":0, "zonecd":0, "kills":0}
     return pid
 
 def removeplayer(pid):
@@ -114,10 +119,32 @@ def spawnloot():
         loot.append({"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr,
                      "kind":random.choice(["feast","speed","ghost","magnet"]), "t":frame})
 
-def killsnake(p, reason):
+def findleader():
+    # the crowned snake: longest living snake (same as #1 on the leaderboard)
+    best=None
+    for pid,p in players.items():
+        if p["alive"] and (best is None or len(p["body"])>len(players[best]["body"])):
+            best=pid
+    return best
+
+def addfeed(kind, victim, killer=""):
+    feed.append({"kind":kind, "victim":victim, "killer":killer, "t":frame})
+    del feed[:-feedmax]
+
+def killsnake(p, reason, killer=None):
+    bounty=killer is not None and p is players.get(leaderid)
     p["alive"]=False
     p["deathreason"]=reason
-    for seg in p["body"][::3]:
+    p["killedby"]=killer["name"] if killer else ""
+    if killer:
+        killer["kills"]+=1
+        if bounty:
+            killer["grow"]+=bountybonus
+        addfeed("bounty" if bounty else "crash", p["name"], killer["name"])
+    else:
+        addfeed(reason, p["name"])
+    # the leader drops twice the food when eliminated
+    for seg in p["body"][::2 if bounty else 3]:
         food.append({"x":seg["x"], "y":seg["y"]})
     if len(food)>maxfood:
         del food[:len(food)-maxfood]   # drop the oldest food first
@@ -136,11 +163,13 @@ def respawn(p):
     p["outside"]=False
     p["outsideticks"]=0
     p["zonecd"]=0
+    p["kills"]=0
     p["alive"]=True
 
 def tick():
-    global frame
+    global frame, leaderid
     frame+=1
+    feed[:]=[e for e in feed if frame-e["t"]<feedlife]
     spawnfood()
     spawnpowerups()
     spawnloot()
@@ -203,6 +232,7 @@ def tick():
         if sprinting and frame%5==0 and len(p["body"])>1:
             p["body"].pop()
     # zone damage + death
+    leaderid=findleader()   # who wears the crown when collisions are checked
     for p in players.values():
         if not p["alive"]:
             continue
@@ -242,7 +272,7 @@ def tick():
                 dx=seg["x"]-head["x"]
                 dy=seg["y"]-head["y"]
                 if dx*dx+dy*dy<(p["size"]+q["size"])**2:
-                    killsnake(p, "crash")
+                    killsnake(p, "crash", q)   # q gets credit for the kill
                     break
             if not p["alive"]:
                 break
@@ -256,6 +286,8 @@ async def broadcast():
                         "food":[pt(f) for f in food],
                         "powerups":[{**pt(u), "kind":u["kind"]} for u in powerups],
                         "loot":[{**pt(u), "kind":u["kind"]} for u in loot],
+                        "leader":findleader(),
+                        "feed":[{k:e[k] for k in ("kind","victim","killer")} for e in feed],
                         "zone":{**pt(zone), "r":round(zone["r"],1)},
                         "world":{"w":W,"h":H}}, separators=(",",":"))
     for p in list(players.values()):
@@ -266,5 +298,5 @@ async def broadcast():
 
 def snapshot():
     return [{"id":pid, "name":p["name"], "body":[pt(s) for s in p["body"]], "size":p["size"],
-             "alive":p["alive"], "ghost":p["ghost"]>0,
-             "reason":p.get("deathreason","")} for pid,p in players.items()]
+             "alive":p["alive"], "ghost":p["ghost"]>0, "kills":p["kills"],
+             "reason":p.get("deathreason",""), "killer":p.get("killedby","")} for pid,p in players.items()]

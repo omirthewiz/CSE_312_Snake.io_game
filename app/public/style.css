@@ -231,3 +231,41 @@ h1 {
 #respawn-btn:hover {
     background: #a7f3d0;
 }
+
+/* Kill feed (bottom-right; newest at the bottom) */
+#kill-feed {
+    position: absolute;
+    bottom: 15px;
+    right: 15px;
+    max-width: 300px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    text-align: right;
+    font-size: 13px;
+    pointer-events: none;
+}
+
+.feed-entry {
+    background: rgba(12, 23, 38, 0.88);
+    border: 1px solid #30445b;
+    border-right: 3px solid #fb7185;
+    border-radius: 8px;
+    padding: 5px 10px;
+    color: #dbe7f5;
+}
+
+.feed-entry.bounty {
+    border-right-color: #facc15;
+    color: #fde68a;
+}
+
+.feed-entry.zone {
+    border-right-color: #ef4444;
+}
+
+.feed-entry.me {
+    font-weight: bold;
+    color: #55ffc1;
+}
