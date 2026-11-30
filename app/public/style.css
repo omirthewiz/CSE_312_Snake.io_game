@@ -542,3 +542,95 @@ html, body {
 #login-prompt .panel-actions {
     justify-content: center;
 }
+
+/* Active perks with time left (bottom-center) */
+#perk-bar {
+    position: absolute;
+    bottom: 48px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    z-index: 6;
+    pointer-events: none;
+}
+
+.perk-chip {
+    position: relative;
+    overflow: hidden;
+    min-width: 120px;
+    padding: 7px 14px 10px;
+    border-radius: 10px;
+    background: rgba(12, 23, 38, 0.92);
+    border: 1px solid var(--perk-color, #30445b);
+    box-shadow: 0 0 16px color-mix(in srgb, var(--perk-color, #55ffc1) 35%, transparent);
+    color: #f1f5f9;
+    font-size: 14px;
+    font-weight: bold;
+    text-align: center;
+}
+
+.perk-bar-fill {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 4px;
+    background: var(--perk-color, #55ffc1);
+}
+
+/* Hitmarker when you get a kill (the camera keeps your snake centered) */
+#hitmarker {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    z-index: 8;
+    color: #ffffff;
+    pointer-events: none;
+}
+
+#hitmarker.bounty {
+    color: #facc15;
+}
+
+#hitmarker .hm-x {
+    position: absolute;
+    left: -32px;
+    top: -32px;
+    width: 64px;
+    height: 64px;
+    filter: drop-shadow(0 0 6px rgba(255, 80, 80, 0.9));
+}
+
+#hitmarker.bounty .hm-x {
+    filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.9));
+}
+
+#hitmarker-text {
+    position: absolute;
+    top: 44px;
+    left: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-shadow: 0 0 12px rgba(255, 80, 80, 0.8), 0 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+#hitmarker.bounty #hitmarker-text {
+    font-size: 20px;
+    text-shadow: 0 0 14px rgba(250, 204, 21, 0.8), 0 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+#hitmarker.show {
+    animation: hitmarker-pop 1.1s ease-out forwards;
+}
+
+@keyframes hitmarker-pop {
+    0%   { opacity: 0; transform: scale(1.7); }
+    12%  { opacity: 1; transform: scale(1); }
+    70%  { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1); }
+}

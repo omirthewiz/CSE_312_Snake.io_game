@@ -40,6 +40,18 @@
           ⚠ Outside the safe zone: losing 10% length every second!
       </div>
 
+      <div id="perk-bar"></div>
+
+      <div id="hitmarker" hidden>
+          <svg class="hm-x" viewBox="-30 -30 60 60" aria-hidden="true">
+              <g stroke="currentColor" stroke-width="4" stroke-linecap="round">
+                  <line x1="-22" y1="-22" x2="-9" y2="-9"/><line x1="22" y1="-22" x2="9" y2="-9"/>
+                  <line x1="-22" y1="22" x2="-9" y2="9"/><line x1="22" y1="22" x2="9" y2="9"/>
+              </g>
+          </svg>
+          <div id="hitmarker-text"></div>
+      </div>
+
       <p id="controls">Mouse to steer · Hold Shift to sprint · Esc for settings</p>
 
       <div id="death-screen" hidden>
@@ -73,13 +85,13 @@
               <ul class="legend">
                   <li><b>Mouse</b> steers · hold <b>Shift</b> to sprint (costs length) · <b>Esc</b> opens this menu</li>
                   <li>⚡ <b>Speed</b>: move twice as fast for 10s</li>
-                  <li>👻 <b>Ghost</b>: pass through other snakes for 10s (you turn see-through). Others can still crash into you.</li>
+                  <li>👻 <b>Ghost</b>: pass through other snakes for 4s (you flicker see-through). Others can still crash into you.</li>
                   <li>🧲 <b>Magnet</b>: pulls nearby food toward you for 10s</li>
                   <li><b>Red zone</b>: leaving the safe circle costs 25% of your length, then 10% every second you stay out</li>
-                  <li>💎 <b>Storm loot</b>: gold items just outside the zone. 💎 = +20 length, loot power-ups last 20s. Grab it and get back in fast!</li>
+                  <li>💎 <b>Storm loot</b>: gold items just outside the zone. 💎 = +20 length, loot power-ups last twice as long. Grab it and get back in fast!</li>
                   <li>👑 <b>Bounty</b>: the longest snake wears the crown. Make it crash into you for +20 length and extra food.</li>
-                  <li>⚔ <b>Kills</b>: you get a kill when another snake crashes into your body</li>
-                  <li>After (re)spawning you are protected for 2 seconds</li>
+                  <li>⚔ <b>Kills</b>: you get a kill (and a hitmarker) when another snake crashes into your body</li>
+                  <li>Active perks and their time left show at the bottom of the screen. After (re)spawning you are protected for 2 seconds.</li>
               </ul>
 
               <div class="panel-actions">

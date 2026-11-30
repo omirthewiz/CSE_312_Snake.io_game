@@ -142,6 +142,10 @@ const playerCount = document.getElementById("player-count");
 const zoneRadius = document.getElementById("zone-radius");
 const killFeed = document.getElementById("kill-feed");
 let lastFeedKey = "";
+const perkBar = document.getElementById("perk-bar");
+const hitmarker = document.getElementById("hitmarker");
+const hitmarkerText = document.getElementById("hitmarker-text");
+let lastFeedId = null;
 
 ws.onopen = () => {
     status.textContent = "Connected";
@@ -163,6 +167,8 @@ ws.onmessage = (event) => {
         updateStatus(message);
         updateLeaderboard(message);
         updateFeed(message);
+        updatePerks(message);
+        checkMyKills(message);
     }
 };
 
@@ -618,6 +624,101 @@ function updateFeed(state) {
     }
 }
 
+// Active perks with time left (the server sends ticks left; 20 ticks = 1s)
+const perkInfo = {
+    speed: { icon: "⚡", label: "Speed", color: "#fbbf24" },
+    ghost: { icon: "👻", label: "Ghost", color: "#c084fc" },
+    magnet: { icon: "🧲", label: "Magnet", color: "#38bdf8" }
+};
+
+const perkTotals = {};   // full duration of each running perk, for the progress bar
+
+function updatePerks(state) {
+    const me = state.snakes.find(snake => snake.id === playerId);
+    const perks = (me && me.alive && me.perks) || {};
+
+    for (const [kind, left] of Object.entries(perks)) {
+        // New perk, or picked up again while active: restart the bar
+        if (!perkTotals[kind] || left > perkTotals[kind].last) {
+            perkTotals[kind] = { total: left, last: left };
+        }
+
+        perkTotals[kind].last = left;
+    }
+
+    for (const kind of Object.keys(perkTotals)) {
+        if (!(kind in perks)) {
+            delete perkTotals[kind];
+        }
+    }
+
+    perkBar.replaceChildren();
+
+    for (const [kind, left] of Object.entries(perks)) {
+        const info = perkInfo[kind];
+
+        if (!info) continue;
+
+        const chip = document.createElement("div");
+        chip.className = "perk-chip";
+        chip.style.setProperty("--perk-color", info.color);
+
+        const label = document.createElement("span");
+        label.textContent = `${info.icon} ${info.label} ${(left / 20).toFixed(1)}s`;
+
+        const fill = document.createElement("div");
+        fill.className = "perk-bar-fill";
+        fill.style.width = `${Math.min(1, left / perkTotals[kind].total) * 100}%`;
+
+        chip.append(label, fill);
+        perkBar.appendChild(chip);
+    }
+}
+
+// Hitmarker when YOU get a kill. Feed entries have increasing ids, so only
+// entries newer than the last one we saw count (no replays when joining).
+function checkMyKills(state) {
+    const entries = state.feed || [];
+    const newest = entries.reduce((max, entry) => Math.max(max, entry.id || 0), 0);
+
+    if (lastFeedId === null) {
+        lastFeedId = newest;
+        return;
+    }
+
+    const me = state.snakes.find(snake => snake.id === playerId);
+
+    for (const entry of entries) {
+        if (entry.id > lastFeedId && me && entry.killer === me.name) {
+            showHitmarker(entry);
+        }
+    }
+
+    lastFeedId = Math.max(lastFeedId, newest);
+}
+
+function showHitmarker(entry) {
+    const bounty = entry.kind === "bounty";
+
+    // textContent only: the victim's name is user input
+    hitmarkerText.textContent = bounty
+        ? `👑 BOUNTY CLAIMED · ${entry.victim} +20`
+        : `ELIMINATED ${entry.victim}`;
+
+    hitmarker.classList.toggle("bounty", bounty);
+    hitmarker.hidden = false;
+
+    // Restart the animation even if one is already playing
+    hitmarker.classList.remove("show");
+    void hitmarker.offsetWidth;
+    hitmarker.classList.add("show");
+}
+
+hitmarker.addEventListener("animationend", () => {
+    hitmarker.hidden = true;
+    hitmarker.classList.remove("show");
+});
+
 function drawGrid() {
     const spacing = 50;
 
@@ -662,9 +763,10 @@ function drawSnake(snake, isLeader) {
 
     ctx.save();
 
-    // See-through while protected (spawn protection or ghost power-up)
+    // Ghost (power-up or spawn protection): flicker between 25% and 45%
+    // opacity so it's obvious who can pass through snakes
     if (snake.ghost) {
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = 0.25 + 0.2 * (0.5 + 0.5 * Math.sin(performance.now() / 90));
     }
 
     // Draw from tail to head
@@ -711,6 +813,19 @@ function drawSnake(snake, isLeader) {
             radius * 0.13,
             "#08121a"
         );
+    }
+
+    // Dashed ring around a ghost's head
+    if (snake.ghost) {
+        ctx.save();
+        ctx.globalAlpha = 0.9;
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = "#e9d5ff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, radius + 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
     }
 
     // Username

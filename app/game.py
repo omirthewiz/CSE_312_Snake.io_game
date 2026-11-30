@@ -15,10 +15,12 @@ maxloot=6
 lootevery=100      # a new loot item can appear every 5s
 lootlife=600       # loot disappears after 30s, so it stays near the current edge
 lootfeast=20       # a feast is worth 20 length (normal food is 3)
-lootpower=400      # loot power-ups last 20s (normal ones last 10s)
+perktime={"speed":200, "magnet":200, "ghost":80}   # ticks: 10s, 10s, 4s (ghost was too strong at 10s)
+lootmult=2         # loot power-ups last twice as long
 feed = []          # kill feed: recent deaths shown to everyone
 feedlife=120       # each entry shows for 6s
 feedmax=5
+feedid=0           # every feed entry gets a unique id, so clients can spot new kills
 bountybonus=20     # length gained for eliminating the leader (the crowned snake)
 leaderid=None
 zonestart=2400
@@ -137,7 +139,9 @@ def findleader():
     return best
 
 def addfeed(kind, victim, killer=""):
-    feed.append({"kind":kind, "victim":victim, "killer":killer, "t":frame})
+    global feedid
+    feedid+=1
+    feed.append({"id":feedid, "kind":kind, "victim":victim, "killer":killer, "t":frame})
     del feed[:-feedmax]
 
 def killsnake(p, reason, killer=None):
@@ -224,7 +228,7 @@ def tick():
             dy=u["y"]-ny
             if dx*dx+dy*dy<(p["size"]+8)**2:
                 powerups.remove(u)
-                p[u["kind"]]=200
+                p[u["kind"]]=perktime[u["kind"]]
         for u in loot[:]:
             dx=u["x"]-nx
             dy=u["y"]-ny
@@ -233,7 +237,7 @@ def tick():
                 if u["kind"]=="feast":
                     p["grow"]+=lootfeast
                 else:
-                    p[u["kind"]]=lootpower
+                    p[u["kind"]]=perktime[u["kind"]]*lootmult
         if p["grow"]>0:
             p["grow"]-=1
         else:
@@ -296,7 +300,7 @@ async def broadcast():
                         "powerups":[{**pt(u), "kind":u["kind"]} for u in powerups],
                         "loot":[{**pt(u), "kind":u["kind"]} for u in loot],
                         "leader":findleader(),
-                        "feed":[{k:e[k] for k in ("kind","victim","killer")} for e in feed],
+                        "feed":[{k:e[k] for k in ("id","kind","victim","killer")} for e in feed],
                         "zone":{**pt(zone), "r":round(zone["r"],1)},
                         "world":{"w":W,"h":H}}, separators=(",",":"))
     for p in list(players.values()):
@@ -308,4 +312,5 @@ async def broadcast():
 def snapshot():
     return [{"id":pid, "name":p["name"], "body":[pt(s) for s in p["body"]], "size":p["size"],
              "alive":p["alive"], "ghost":p["ghost"]>0, "kills":p["kills"],
+             "perks":{k:p[k] for k in perktime if p[k]>0},   # ticks left on each active perk
              "reason":p.get("deathreason",""), "killer":p.get("killedby","")} for pid,p in players.items()]
