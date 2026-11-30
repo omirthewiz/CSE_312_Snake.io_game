@@ -8,6 +8,12 @@ nextid = 1
 food = []
 maxfood=300        # dead snakes drop food; cap it so the list can't grow forever
 powerups = []
+loot = []          # storm loot: rare, stronger pickups that only spawn OUTSIDE the zone
+maxloot=4
+lootevery=100      # a new loot item can appear every 5s
+lootlife=600       # loot disappears after 30s, so it stays near the current edge
+lootfeast=20       # a feast is worth 20 length (normal food is 3)
+lootpower=400      # loot power-ups last 20s (normal ones last 10s)
 zonestart=1000
 zone = {"x":W/2, "y":H/2, "r":zonestart}
 zonemin=200
@@ -24,6 +30,7 @@ def shrinkzone():
         zone["r"]-=0.1
     else:
         zone["r"]=zonestart   # new round: back to full size so snakes spread out again
+        loot.clear()          # old loot would now be inside the zone
 
 def spawnpoint():
     # try 15 random spots in the zone, keep the one farthest from every living snake
@@ -98,6 +105,15 @@ def spawnpowerups():
         rr=random.random()*zone["r"]
         powerups.append({"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr, "kind":kind})
 
+def spawnloot():
+    # drop old loot, then sometimes add one just outside the zone edge (risk vs reward)
+    loot[:]=[u for u in loot if frame-u["t"]<lootlife]
+    if frame%lootevery==0 and len(loot)<maxloot:
+        a=random.random()*math.pi*2
+        rr=zone["r"]+40+random.random()*200
+        loot.append({"x":zone["x"]+math.cos(a)*rr, "y":zone["y"]+math.sin(a)*rr,
+                     "kind":random.choice(["feast","speed","ghost","magnet"]), "t":frame})
+
 def killsnake(p, reason):
     p["alive"]=False
     p["deathreason"]=reason
@@ -127,6 +143,7 @@ def tick():
     frame+=1
     spawnfood()
     spawnpowerups()
+    spawnloot()
     shrinkzone()
     # move + eat
     for p in players.values():
@@ -170,6 +187,15 @@ def tick():
             if dx*dx+dy*dy<(p["size"]+8)**2:
                 powerups.remove(u)
                 p[u["kind"]]=200
+        for u in loot[:]:
+            dx=u["x"]-nx
+            dy=u["y"]-ny
+            if dx*dx+dy*dy<(p["size"]+14)**2:
+                loot.remove(u)
+                if u["kind"]=="feast":
+                    p["grow"]+=lootfeast
+                else:
+                    p[u["kind"]]=lootpower
         if p["grow"]>0:
             p["grow"]-=1
         else:
@@ -229,6 +255,7 @@ async def broadcast():
     state = json.dumps({"type":"state", "snakes":snapshot(),
                         "food":[pt(f) for f in food],
                         "powerups":[{**pt(u), "kind":u["kind"]} for u in powerups],
+                        "loot":[{**pt(u), "kind":u["kind"]} for u in loot],
                         "zone":{**pt(zone), "r":round(zone["r"],1)},
                         "world":{"w":W,"h":H}}, separators=(",",":"))
     for p in list(players.values()):

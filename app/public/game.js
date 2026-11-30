@@ -367,6 +367,48 @@ function draw(state) {
         ctx.restore();
     }
 
+    // Draw storm loot (only spawns outside the zone): gold, pulsing
+    const lootIcons = {
+        feast: "💎",
+        speed: "⚡",
+        ghost: "👻",
+        magnet: "🧲"
+    };
+
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 250);
+
+    for (const item of state.loot || []) {
+        if (!onScreen(item.x, item.y, 40)) continue;
+
+        ctx.save();
+
+        ctx.shadowColor = "#facc15";
+        ctx.shadowBlur = 12 + pulse * 14;
+
+        circle(item.x, item.y, 16, "#2a1f05");
+
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(item.x, item.y, 16, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(item.x, item.y, 21 + pulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.font = "17px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lootIcons[item.kind] || "★", item.x, item.y);
+
+        ctx.restore();
+    }
+
     // Draw snakes
     for (const snake of state.snakes) {
         drawSnake(snake);
