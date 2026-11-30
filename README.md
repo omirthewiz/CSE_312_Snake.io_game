@@ -2,7 +2,7 @@
 
 CSE 312 team project: a multiplayer Snake.io game with power-ups scattered around the map, a "storm" that shrinks the play area over time, and AI enemies.
 
-**Live app:** https://YOUR-DOMAIN-HERE
+**Live app:** https://slitherstorm.xyz
 
 ## Running locally (how graders run it)
 
