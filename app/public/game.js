@@ -763,10 +763,16 @@ function drawSnake(snake, isLeader) {
 
     ctx.save();
 
-    // Ghost (power-up or spawn protection): flicker between 25% and 45%
-    // opacity so it's obvious who can pass through snakes
-    if (snake.ghost) {
-        ctx.globalAlpha = 0.25 + 0.2 * (0.5 + 0.5 * Math.sin(performance.now() / 90));
+    // Ghost (power-up or spawn protection)
+    const isMe = snake.id === playerId;
+
+    if (snake.ghost && isMe) {
+        // Your own ghost: see-through and flickering (45-75%) so you know
+        // it's on, but still easy to follow
+        ctx.globalAlpha = 0.45 + 0.3 * (0.5 + 0.5 * Math.sin(performance.now() / 90));
+    } else if (snake.ghost) {
+        // Other players' ghosts: very faint (but still visible) and steady
+        ctx.globalAlpha = 0.18;
     }
 
     // Draw from tail to head
@@ -815,10 +821,10 @@ function drawSnake(snake, isLeader) {
         );
     }
 
-    // Dashed ring around a ghost's head
+    // Dashed ring around a ghost's head (faint on other players)
     if (snake.ghost) {
         ctx.save();
-        ctx.globalAlpha = 0.9;
+        ctx.globalAlpha = isMe ? 0.9 : 0.3;
         ctx.setLineDash([5, 5]);
         ctx.strokeStyle = "#e9d5ff";
         ctx.lineWidth = 2;
