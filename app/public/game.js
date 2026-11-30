@@ -157,7 +157,28 @@ let lastFeedId = null;
 
 ws.onopen = () => {
     status.textContent = "Connected";
+    sendView();
 };
+
+// The server only sends what's inside our view, so it needs our screen shape
+let lastViewSent = 0;
+
+function sendView() {
+    if (ws.readyState !== WebSocket.OPEN) {
+        return;
+    }
+
+    ws.send(JSON.stringify({ type: "view", aspect: window.innerWidth / window.innerHeight }));
+    lastViewSent = performance.now();
+}
+
+window.addEventListener("resize", () => {
+    if (performance.now() - lastViewSent > 300) {
+        sendView();
+    } else {
+        setTimeout(sendView, 300);
+    }
+});
 
 ws.onmessage = (event) => {
     const message = JSON.parse(event.data);
@@ -168,6 +189,8 @@ ws.onmessage = (event) => {
 
     if (message.type === "state") {
         lastStateTime = performance.now();
+        decodeState(message);
+        linkToPrevious(message, currState);
         prevState = currState;
         currState = message;
         currStateTime = performance.now();
@@ -327,8 +350,8 @@ function updateStatus(state) {
     // Check whether the player is outside the safe zone
     zoneWarning.hidden = true;
 
-    if (player && player.alive && player.body.length > 0) {
-        const head = player.body[0];
+    if (player && player.alive && player.head) {
+        const head = player.head;
 
         const distance = Math.hypot(
             head.x - state.zone.x,
@@ -339,9 +362,65 @@ function updateStatus(state) {
     }
 }
 
-// Blend snake positions between the previous and current server state.
-// Each tick the server adds a new head and drops the tail, so segment i
-// slides from where segment i was to where segment i is now.
+// The server sends only the stretches of each snake near us, as flat number
+// lists, plus every snake's head and length. Turn that into {x, y} segments
+// and remember each segment's index in the full body (idx).
+function decodeState(state) {
+    for (const snake of state.snakes) {
+        const step = snake.s || 1;
+        const body = [];
+        const idx = [];
+
+        for (const [start, flat] of snake.r || []) {
+            for (let j = 0; j < flat.length; j += 2) {
+                body.push({ x: flat[j], y: flat[j + 1] });
+                idx.push(start + (j / 2) * step);
+            }
+        }
+
+        snake.body = body;
+        snake.idx = idx;
+        snake.head = snake.head ? { x: snake.head[0], y: snake.head[1] } : null;
+    }
+
+    const flat = state.food || [];
+    const food = [];
+
+    for (let i = 0; i < flat.length; i += 2) {
+        food.push({ x: flat[i], y: flat[i + 1] });
+    }
+
+    state.food = food;
+}
+
+// For smooth movement: find where each segment was in the previous update.
+// Each tick the server adds a new head and drops the tail, so the segment
+// with index k slides from where index k was to where it is now.
+function linkToPrevious(state, previousState) {
+    const previous = new Map(
+        ((previousState && previousState.snakes) || []).map(snake => [snake.id, snake])
+    );
+
+    for (const snake of state.snakes) {
+        const old = previous.get(snake.id);
+        snake.from = null;
+
+        if (!old || !old.alive || !snake.alive || !old.head || !snake.head) {
+            continue;
+        }
+
+        // Respawned (or jumped): don't slide across the map
+        if (Math.hypot(snake.head.x - old.head.x, snake.head.y - old.head.y) > 50) {
+            continue;
+        }
+
+        const oldByIndex = new Map();
+
+        old.idx.forEach((k, i) => oldByIndex.set(k, old.body[i]));
+        snake.from = snake.idx.map(k => oldByIndex.get(k) || null);
+    }
+}
+
 function interpolateState(now) {
     if (!prevState) {
         return currState;
@@ -349,30 +428,13 @@ function interpolateState(now) {
 
     const t = Math.min((now - currStateTime) / TICK_MS, 1);
 
-    const previous = new Map(
-        prevState.snakes.map(snake => [snake.id, snake])
-    );
-
     const snakes = currState.snakes.map(snake => {
-        const old = previous.get(snake.id);
-
-        if (!old || !old.alive || !snake.alive
-            || old.body.length === 0 || snake.body.length === 0) {
-            return snake;
-        }
-
-        // Respawned (or jumped): don't slide across the map
-        const jump = Math.hypot(
-            snake.body[0].x - old.body[0].x,
-            snake.body[0].y - old.body[0].y
-        );
-
-        if (jump > 50) {
+        if (!snake.from) {
             return snake;
         }
 
         const body = snake.body.map((segment, i) => {
-            const from = old.body[i];
+            const from = snake.from[i];
 
             if (!from) {
                 return segment;
@@ -384,7 +446,10 @@ function interpolateState(now) {
             };
         });
 
-        return { ...snake, body: body };
+        // the head moves smoothly too (the camera follows it)
+        const head = snake.idx[0] === 0 ? body[0] : snake.head;
+
+        return { ...snake, body: body, head: head };
     });
 
     return { ...currState, snakes: snakes };
@@ -428,8 +493,8 @@ function draw(state) {
     );
 
     // Follow the player's head
-    if (player && player.alive && player.body.length > 0) {
-        const head = player.body[0];
+    if (player && player.alive && player.head) {
+        const head = player.head;
 
         cameraX = head.x - viewW / 2;
         cameraY = head.y - viewH / 2;
@@ -561,7 +626,7 @@ function draw(state) {
 function updateLeaderboard(state) {
     const alivePlayers = state.snakes
         .filter(snake => snake.alive)
-        .sort((a, b) => b.body.length - a.body.length);
+        .sort((a, b) => b.len - a.len);
 
     leaderboardList.replaceChildren();
 
@@ -589,7 +654,7 @@ function updateLeaderboard(state) {
         }
 
         const score = document.createElement("span");
-        score.textContent = snake.body.length;
+        score.textContent = snake.len;
 
         row.append(name, score);
         leaderboardList.appendChild(row);
@@ -599,7 +664,7 @@ function updateLeaderboard(state) {
         snake => snake.id === playerId
     );
 
-    playerScore.textContent = player ? player.body.length : 0;
+    playerScore.textContent = player ? player.len : 0;
     playerCount.textContent = alivePlayers.length;
     zoneRadius.textContent = Math.round(state.zone.r);
 }
@@ -834,12 +899,12 @@ function drawEffects(now) {
 
 // Radar perk: arrows at the screen edge pointing to off-screen players and loot
 function drawRadar(state, me) {
-    if (!me || !me.alive || !me.perks || !me.perks.radar || me.body.length === 0) {
+    if (!me || !me.alive || !me.perks || !me.perks.radar || !me.head) {
         return;
     }
 
     const dpr = window.devicePixelRatio || 1;
-    const head = me.body[0];
+    const head = me.head;
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
     // Keep arrows inside a frame that avoids the HUD (top bar, perk bar)
@@ -850,8 +915,8 @@ function drawRadar(state, me) {
     const targets = [];
 
     for (const snake of state.snakes) {
-        if (snake.alive && snake.id !== playerId && snake.body.length > 0) {
-            targets.push({ x: snake.body[0].x, y: snake.body[0].y,
+        if (snake.alive && snake.id !== playerId && snake.head) {
+            targets.push({ x: snake.head.x, y: snake.head.y,
                            color: snakeColors(snake)[0], label: snake.name });
         }
     }
@@ -1006,12 +1071,22 @@ function drawSnake(snake, isLeader, c = ctx) {
 
     c.save();
 
-    // Draw from tail to head
+    // Draw from tail to head (stripes follow the segment's index in the full
+    // body, so they don't jump when only part of the snake is sent)
     for (let i = snake.body.length - 1; i >= 0; i--) {
         const segment = snake.body[i];
-        const color = colors[Math.floor(i / 4) % 2];
+
+        if (!onScreen(segment.x, segment.y, radius)) continue;
+
+        const color = colors[Math.floor(snake.idx[i] / 6) % 2];
 
         circle(segment.x, segment.y, radius, color, c);
+    }
+
+    // Head, eyes and name only if the head itself is in what we received
+    if (snake.idx[0] !== 0) {
+        c.restore();
+        return;
     }
 
     const head = snake.body[0];

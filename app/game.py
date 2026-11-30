@@ -1,5 +1,5 @@
 # ===== GAME SERVER - OWNER: Person 3 =====
-import asyncio, json, math, random, time
+import asyncio, json, math, random, time, traceback
 
 W=4800            # world size (the zone fits inside it)
 H=4800
@@ -124,6 +124,11 @@ def handleinput(pid, msg):
         p["sprint"]=msg.get("sprint") is True
     elif t=="respawn" and not p["alive"]:
         respawn(p)
+    elif t=="view":
+        # screen width/height, so we only send what this player can see
+        a=msg.get("aspect")
+        if type(a) in (int, float) and math.isfinite(a):
+            p["aspect"]=min(max(a, 1.0), 2.6)
 
 async def loop():
     # each tick is scheduled at an exact time (start + n/20s), so small
@@ -335,25 +340,115 @@ def pt(o):
     # whole-number x/y for the broadcast only (the game itself keeps full precision)
     return {"x":round(o["x"]), "y":round(o["y"])}
 
+# ----- what each player is sent -----
+# Only what's around a player's view: the client shows ~1600x900 world units
+# (more on very wide screens or with Scout), so this box has margin. Sending
+# every segment of every snake to everyone made updates 100+ KB each once bots
+# got long, which lagged players on Wi-Fi.
+viewhalf=450       # the client shows 900 world units vertically (half = 450)...
+scoutview=1500/900 # ...1500 with Scout
+viewmargin=70      # extra room for snake thickness, names and movement between updates
+chunk=16           # long bodies are checked in chunks of 16 segments, not one by one
+
+def bodyinfo(p):
+    # once per tick per snake: whole-number [x0,y0,x1,y1,...] + a bounding box per chunk
+    flat=[]
+    boxes=[]
+    body=p["body"]
+    for i in range(0, len(body), chunk):
+        part=body[i:i+chunk]
+        xs=[seg["x"] for seg in part]
+        ys=[seg["y"] for seg in part]
+        boxes.append((min(xs), max(xs), min(ys), max(ys)))
+        for seg in part:
+            flat.append(round(seg["x"]))
+            flat.append(round(seg["y"]))
+    return flat, boxes
+
+def segstep(size):
+    # thick snakes: send every 2nd/3rd segment. Segments are 4px apart (8 when
+    # sprinting), so the gap stays smaller than the snake's radius and the
+    # body still looks solid. Thin snakes send every segment.
+    return 1 if size<16 else 2 if size<24 else 3
+
+def visible(flat, boxes, size, cx, cy, hw, hh):
+    # the stretches of a body that are in view: [[start index, [x,y,x,y,...]], ...]
+    # Only segments whose index is a multiple of the step are sent, so the same
+    # segments are picked every tick and the client's smoothing stays stable.
+    step=segstep(size)
+    ranges=[]
+    start=None
+    n=len(flat)//2
+    for k in range(len(boxes)+1):   # one extra step closes a stretch that reaches the tail
+        inview=False
+        if k<len(boxes):
+            x0,x1,y0,y1=boxes[k]
+            inview=x1+size>cx-hw and x0-size<cx+hw and y1+size>cy-hh and y0-size<cy+hh
+        if inview and start is None:
+            start=k
+        elif not inview and start is not None:
+            a=-(-start*chunk//step)*step   # first index >= the stretch start that is a multiple of step
+            b=min(k*chunk, n)
+            part=[]
+            for i in range(a, b, step):
+                part.append(flat[2*i])
+                part.append(flat[2*i+1])
+            if part:
+                ranges.append([a, part])
+            start=None
+    return ranges
+
 async def broadcast():
-    state = json.dumps({"type":"state", "snakes":snapshot(),
-                        "food":[pt(f) for f in food],
-                        "powerups":[{**pt(u), "kind":u["kind"]} for u in powerups],
-                        "loot":[{**pt(u), "kind":u["kind"]} for u in loot],
-                        "leader":findleader(),
-                        "events":events,
-                        "feed":[{k:e[k] for k in ("id","kind","victim","killer")} for e in feed],
-                        "zone":{**pt(zone), "r":round(zone["r"],1)},
-                        "world":{"w":W,"h":H}}, separators=(",",":"))
-    for p in list(players.values()):
+    info={pid:bodyinfo(p) for pid,p in players.items() if p["alive"] and p["body"]}
+    allfood=[(round(f["x"]), round(f["y"])) for f in food]
+    allpowerups=[{**pt(u), "kind":u["kind"]} for u in powerups]
+    shared={"type":"state",
+            "loot":[{**pt(u), "kind":u["kind"]} for u in loot],   # always sent: radar points to it
+            "leader":findleader(),
+            "events":events,
+            "feed":[{k:e[k] for k in ("id","kind","victim","killer")} for e in feed],
+            "zone":{**pt(zone), "r":round(zone["r"],1)},
+            "world":{"w":W,"h":H}}
+    for pid,p in list(players.items()):
+        if p.get("bot"):
+            continue   # bots read the game state directly; nobody reads their messages
+        if p["alive"] and p["body"]:
+            p["viewx"], p["viewy"]=p["body"][0]["x"], p["body"][0]["y"]
+        cx=p.get("viewx", zone["x"])
+        cy=p.get("viewy", zone["y"])
+        k=scoutview if p["scout"]>0 else 1
+        hh=viewhalf*k+viewmargin
+        hw=viewhalf*k*p.get("aspect", 2.0)+viewmargin
         try:
-            await p["sock"].send_text(state)
+            msg=json.dumps({**shared,
+                "snakes":snapshot(pid, info, cx, cy, hw, hh),
+                "food":[v for (x,y) in allfood if abs(x-cx)<hw and abs(y-cy)<hh for v in (x,y)],
+                "powerups":[u for u in allpowerups if abs(u["x"]-cx)<hw and abs(u["y"]-cy)<hh]},
+                separators=(",",":"))
         except Exception:
-            pass
+            traceback.print_exc()   # a bug here must show up in the logs, not silently stop updates
+            continue
+        try:
+            await p["sock"].send_text(msg)
+        except Exception:
+            pass   # player just disconnected
     events.clear()   # each effect is sent exactly once
 
-def snapshot():
-    return [{"id":pid, "name":p["name"], "body":[pt(s) for s in p["body"]], "size":p["size"],
-             "alive":p["alive"], "ghost":p["ghost"]>0, "kills":p["kills"],
-             "perks":{k:p[k] for k in timers if p[k]>0},   # ticks left on each active perk
-             "reason":p.get("deathreason",""), "killer":p.get("killedby","")} for pid,p in players.items()]
+def snapshot(viewer, info, cx, cy, hw, hh):
+    # every snake's name/length/head (leaderboard, crown, radar), but body
+    # segments only for the stretches near this viewer ("r")
+    snakes=[]
+    for pid,p in players.items():
+        s={"id":pid, "name":p["name"], "alive":p["alive"], "len":len(p["body"]),
+           "size":round(p["size"],1), "ghost":p["ghost"]>0, "kills":p["kills"], "r":[]}
+        if pid in info:
+            flat, boxes=info[pid]
+            s["head"]=flat[0:2]
+            s["r"]=visible(flat, boxes, p["size"], cx, cy, hw, hh)
+            s["s"]=segstep(p["size"])   # sent segments are this many apart
+        if pid==viewer:
+            s["perks"]={k:p[k] for k in timers if p[k]>0}   # ticks left on each of YOUR perks
+            s["reason"]=p.get("deathreason","")
+            s["killer"]=p.get("killedby","")
+        snakes.append(s)
+    return snakes
