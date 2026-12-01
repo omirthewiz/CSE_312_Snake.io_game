@@ -97,67 +97,56 @@ sudo certbot renew --dry-run   # check that renewal works
 ```
 
 
-## Objective 4 — Game Client and AI Bots
+## Objective 4 - AI Bots with Lookahead Planning
 
-### Game Client
+Objective 4 — AI Bots with Lookahead Planning
+Category: AI and Machine Learning (an AI algorithm that powers bots playing against users)
 
-The game client is implemented using HTML, CSS, and JavaScript with the HTML5 Canvas API. It connects to the game server through the `/ws` WebSocket endpoint using the existing JWT authentication system.
+SlitherStorm always has five AI-controlled snakes in the arena (app/bots.py). They play in the same
+game as human players and under the same rules: they chase food, grab power-ups, stay inside the shrinking
+safe zone, and avoid crashing into other snakes. Humans can kill them and they can kill humans.
+What we learned and built
+Each bot uses receding-horizon planning (sampling-based model predictive control), a technique from
+robotics and game AI that is not covered in this course. Instead of fixed rules like "turn left if
+something is close", the bot simulates several possible moves into the future, scores each one with a
+cost function, and picks the best. It then plans again a moment later from its new position.
 
-The server broadcasts the game state 20 times per second, and the client renders the updated state.
-
-Implemented features:
-
-- Real-time rendering of snake bodies, food, power-ups, and the shrinking safe zone.
-- A player-following camera that allows navigation throughout the 4800 × 4800 game world.
-- Mouse-based movement and Shift-based sprinting.
-- A live leaderboard ranking active players by snake body length.
-- Player statistics displaying score, active player count, and safe zone radius.
-- Visual warnings when the player leaves the safe zone.
-- A death screen displaying the cause of death and allowing players to respawn without refreshing the page.
-- A neon-themed interface with glowing food, distinct snake colors, directional eyes, and recognizable power-up icons.
-
-### Controls
-
-| Control | Action |
-|---|---|
-| Mouse | Steer the snake |
-| Hold Shift | Sprint |
-| Play Again | Respawn after death |
-
-### Power-ups
-
-See the perk table in the [Gameplay](#gameplay) section above (speed, ghost, magnet, frenzy, scout, radar and storm loot).
-
-### AI Bots
-
-The AI bots are implemented in `app/bots.py` using a rule-based decision-making algorithm with predictive collision avoidance.
-
-Five automated players are created when the game server starts. Bots participate in the same game simulation as human players and use the existing game input handler to control their movement.
-
-Each bot evaluates its surroundings and performs the following actions:
-
-- **Food seeking:** Identifies nearby food within the safe zone.
-- **Collision avoidance:** Detects nearby snake body segments and evaluates potential movement paths to reduce collision risk.
-- **Zone avoidance:** Steers toward safer areas when approaching the shrinking zone boundary.
-- **Power-up collection:** Prioritizes nearby power-ups when selecting targets.
-- **Automatic respawning:** Rejoins the game after dying.
-
-The AI evaluates candidate headings by predicting future positions and assigning penalties to dangerous paths. It selects the direction with the lowest combined movement cost, collision risk, and zone risk.
-
-Bots operate server-side without requiring separate registered accounts or JWTs. Human player authentication remains unchanged.
-
-### Implementation Files
-
-| File | Responsibility |
-|---|---|
-| `app/public/index.html` | Game interface, leaderboard, statistics, and death screen |
-| `app/public/style.css` | Interface styling and neon visual theme |
-| `app/public/game.js` | WebSocket communication, canvas rendering, camera, controls, and leaderboard |
-| `app/bots.py` | AI behavior, target selection, predictive steering, and respawning |
-| `app/main.py` | Starts the AI bot task alongside the game simulation |
-
-### Testing
-
-The client and AI bots were tested locally using Docker Compose. Testing included player movement, sprinting, food collection, power-up rendering, zone damage, death and respawn, leaderboard updates, AI movement, collision avoidance, and human-bot interaction.
-
-No additional dependencies or manual bot setup are required. The bots start automatically when the application is launched.
+Each planning step for one bot works like this:
+1. Choose a goal. The nearest food inside the safe zone, or a power-up within 250 px (power-ups count
+   as about twice as close, so the bot prefers them). If the bot is near the zone edge, its goal becomes
+   the zone center.
+2. Generate candidate headings. 18 options: straight at the goal, keep the current direction, and 16
+   evenly spaced compass directions.
+3. Simulate each candidate 8 steps ahead (8 game ticks, about 0.4 s). The simulation uses the server's
+   real movement rules: the same speed, the same speed-perk boost, and the same turn-rate limit. So a bot
+   knows it cannot U-turn instantly, just like a human player.
+4. Score each predicted path with a cost function:
+   - Distance to the goal at the end of the path (lower is better)
+   - Collision risk: +1000 for every predicted step that touches another snake (within both snakes'
+     radii + 12 px), plus a smaller penalty for passing close (within another 25 px)
+   - Zone risk: +500 plus 10 per pixel for steps outside the safe zone, and a small penalty within 45 px
+     of the edge
+   - Turn cost: a small penalty for sharp turns, so movement looks natural
+5. Act on the lowest-cost heading by calling game.handleinput(). That is the same input handler a
+   human's WebSocket messages go through, so bots cannot do anything a player can't.
+Making it fast enough for a live server
+- Only the 40 nearest body segments within 200 px count as obstacles, and only every 3rd segment is
+  sampled. Segments are 4–8 px apart and the safety distance is 20 px or more, so no gap is missed.
+- Bots re-plan 4 times per second, and the five bots are staggered across the game's ticks instead
+  of all planning at once, so they never cause a lag spike for human players.
+- Dead bots respawn automatically. Bots don't count toward the human player cap or the zone-size
+  scaling.
+How it connects to Objective 3
+The bots are players in the same real-time world. Everything they do reaches every human player through
+the WebSocket broadcast, and humans can trap and eliminate them (or get eliminated by them). Bots don't
+need accounts or JWTs, because they never open a WebSocket: they are server-side players.
+Evidence that it works
+- Bots visibly steer around other snakes' bodies and back into the safe zone as it shrinks.
+- Bots survive and grow long (often the longest snakes on the leaderboard) without any human input.
+- choose_direction() in app/bots.py scores all 18 candidates; logging evaluate_direction() for each
+  one shows dangerous headings getting the +1000 collision penalty.
+Implementation files
+File	Responsibility
+app/bots.py	Goal selection, candidate generation, forward simulation, cost function, scheduling
+app/main.py	Starts the bot task alongside the game loop
+app/game.py	The shared game rules (speed, turn limit, zone) that bots simulate and obey
